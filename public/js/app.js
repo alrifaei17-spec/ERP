@@ -63,12 +63,12 @@ function shell() {
     <div class="logo"><span class="mark">${c.logo ? `<img src="${img(c.logo)}" alt="">` : icon('proj')}</span><span>${esc(getLang() === 'en' && c.name_en ? c.name_en : c.name || t('app'))}</span></div>
     <nav class="nav">${nav.join('')}</nav><div class="foot">${esc(me.name)} · ${esc(t('r_' + me.role) === 'r_' + me.role ? me.role : t('r_' + me.role))}</div></aside>
     <div><div class="top"><button class="ib menu-btn" id="mb" aria-label="menu">${icon('menu')}</button><div class="title" id="tt"></div>
-    <button class="ib" id="lg" title="${t('lang_switch')}">${icon('globe')}</button>
+    <button class="ib" id="langbtn" title="${t('lang_switch')}">${icon('globe')}</button>
     <button class="ib" id="bell" aria-label="${t('notifications')}">${icon('bell')}<span class="dot" id="unread" ${me.unread ? '' : 'hidden'}>${me.unread}</span></button>
     <button class="who" id="who"><span class="nm">${esc(me.name)}</span><span class="av">${esc(me.name.trim().slice(0, 1))}</span></button></div>
     <main class="content" id="main"></main></div></div><div id="print"></div>`;
   $('#mb').onclick = () => $('#side').classList.toggle('open');
-  $('#lg').onclick = () => { setLang(getLang() === 'ar' ? 'en' : 'ar'); api('/me', { method: 'PUT', body: { lang: getLang() } }).catch(() => {}); shell(); route(); };
+  $('#langbtn').onclick = () => { setLang(getLang() === 'ar' ? 'en' : 'ar'); api('/me', { method: 'PUT', body: { lang: getLang() } }).catch(() => {}); shell(); route(); };
   $('#bell').onclick = drawer;
   $('#who').onclick = profile;
 }
