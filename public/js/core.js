@@ -168,7 +168,7 @@ export function chart(canvas, cfg) {
   const font = { family: '"IBM Plex Sans Arabic", Tahoma, sans-serif', size: 12 };
   window.Chart.defaults.font = font; window.Chart.defaults.color = '#64707f';
   cfg.options = { responsive: true, maintainAspectRatio: false, ...cfg.options };
-  if (getLang() === 'ar' && cfg.type === 'bar') { cfg.options.scales = cfg.options.scales || {}; cfg.options.scales.x = { ...(cfg.options.scales.x || {}), reverse: true }; cfg.options.scales.y = { position: 'right', ...(cfg.options.scales.y || {}) }; }
+  if (getLang() === 'ar' && cfg.type === 'bar') { cfg.options.scales = cfg.options.scales || {}; cfg.options.scales.x = { type: 'category', ...(cfg.options.scales.x || {}), reverse: true }; cfg.options.scales.y = { position: 'right', ...(cfg.options.scales.y || {}) }; }
   cfg.options.plugins = { legend: { position: 'bottom', rtl: getLang() === 'ar', labels: { boxWidth: 12, usePointStyle: true } }, tooltip: { rtl: getLang() === 'ar' }, ...(cfg.options.plugins || {}) };
   const c = new window.Chart(canvas, cfg); charts.add(c); return c;
 }
