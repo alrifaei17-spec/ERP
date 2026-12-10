@@ -1,0 +1,139 @@
+// Equipment fleet: list, machine file (info, P&L, maintenance, moves, ledger), reports.
+import { t } from './i18n.js';
+import { $, $$, esc, api, money, short, icon, chip, table, bindRows, modal, confirmDel, toast, can, today, projectsList, chart, C, printDoc, STATUS_E, sgn, num } from './core.js';
+import { ledger } from './ledger.js';
+import { setTitle } from './app.js';
+
+const MT = ['preventive', 'corrective', 'breakdown', 'inspection'];
+const eqFields = (projects) => [
+  { name: 'code', label: t('eq_code'), required: true }, { name: 'name', label: t('eq_name'), required: true },
+  { name: 'category', label: t('eq_cat'), attrs: 'list="eqcats"' }, { name: 'make', label: t('make') }, { name: 'model', label: t('model') },
+  { name: 'year', label: t('mfg_year'), type: 'number' }, { name: 'plate', label: t('plate') }, { name: 'serial', label: t('serial') },
+  { name: 'status', label: t('status'), type: 'select', blank: false, options: STATUS_E.map((s) => [s, t(s)]) },
+  { name: 'ownership', label: t('ownership'), type: 'select', blank: false, options: [['owned', t('owned')], ['rented', t('rented')]] },
+  { name: 'current_project_id', label: t('current_site'), type: 'select', blank: t('yard'), options: projects.map((p) => [p.id, p.name]) },
+  { name: 'current_location', label: t('location') }, { name: 'operator', label: t('operator') },
+  { name: 'purchase_date', label: t('purchase_date'), type: 'date' }, { name: 'purchase_cost', label: t('purchase_cost'), type: 'number' },
+  { name: 'daily_rate', label: t('daily_rate'), type: 'number' }, { name: 'meter_hours', label: t('meter_hours'), type: 'number' },
+  { name: 'next_service_date', label: t('next_service'), type: 'date' }, { name: 'next_service_hours', label: t('next_service_hours'), type: 'number' },
+  { name: 'notes', label: t('notes'), type: 'textarea' },
+];
+const CATS = ['رافعة برجية', 'كرين متحرك', 'شفل', 'حفارة', 'قلاب', 'حادلة', 'كريدر', 'خباطة كونكريت', 'مضخة كونكريت', 'مولدة', 'رافعة شوكية', 'لفت', 'تريلة', 'سيارة'];
+const catList = `<datalist id="eqcats">${CATS.map((c) => `<option value="${c}">`).join('')}</datalist>`;
+
+export async function equipment(main, [id, tab]) {
+  if (id) return machine(main, Number(id), tab || 'maint');
+  const list = await api('/equipment');
+  const w = can('equipment', 'w');
+  const f = { q: '', status: '', cat: '' };
+  const cats = [...new Set(list.map((e) => e.category).filter(Boolean))];
+  const inc = list.reduce((a, e) => a + e.income, 0), exp = list.reduce((a, e) => a + e.expense, 0);
+  const count = (s) => list.filter((e) => e.status === s).length;
+  main.innerHTML = `<div class="ph"><div class="grow"><h1>${t('equipment')}</h1><p class="muted">${list.length}</p></div>
+    <button class="btn" id="fr">${icon('print')} ${t('fleet_report')}</button>${w ? `<button class="btn p" id="ne">${icon('plus')} ${t('new_equipment')}</button>` : ''}</div>
+    <div class="kpis">
+      <div class="kpi g"><span class="ic">${icon('eq')}</span><div><div class="l">${t('working')}</div><div class="v">${count('working')}</div></div></div>
+      <div class="kpi o"><span class="ic">${icon('wrench')}</span><div><div class="l">${t('maintenance')} / ${t('broken')}</div><div class="v">${count('maintenance')} / ${count('broken')}</div></div></div>
+      <div class="kpi"><span class="ic">${icon('trend')}</span><div><div class="l">${t('incomes')}</div><div class="v">${short(inc)}</div></div></div>
+      <div class="kpi r"><span class="ic">${icon('down2')}</span><div><div class="l">${t('expenses')}</div><div class="v">${short(exp)}</div><div class="s">${t('profit')}: ${short(inc - exp)}</div></div></div>
+    </div>
+    <div class="filters"><input type="search" id="q" placeholder="${t('search')}">
+      <select id="fs"><option value="">${t('status')}: ${t('all')}</option>${STATUS_E.map((s) => `<option value="${s}">${t(s)}</option>`).join('')}</select>
+      <select id="fc"><option value="">${t('eq_cat')}: ${t('all')}</option>${cats.map((c) => `<option>${esc(c)}</option>`).join('')}</select></div>
+    <div class="card p0" id="el"></div>`;
+  const rowsF = () => list.filter((e) => (!f.status || e.status === f.status) && (!f.cat || e.category === f.cat) && (!f.q || `${e.code} ${e.name} ${e.plate} ${e.operator} ${e.project_name}`.toLowerCase().includes(f.q.toLowerCase())));
+  const draw = () => {
+    const rows = rowsF();
+    $('#el').innerHTML = table(rows, [
+      { label: t('eq_code'), fmt: (e) => `<b>${esc(e.code)}</b>` },
+      { label: t('eq_name'), fmt: (e) => `${esc(e.name)}<div class="small muted">${esc([e.make, e.model, e.year].filter(Boolean).join(' · '))}</div>` },
+      { label: t('status'), fmt: (e) => `${chip(e.status)}${e.alerts.length ? ` <span class="chip ${e.alerts.includes('service_due') || e.alerts.includes('hours_due') ? 'red' : 'yellow'}">${icon('wrench').replace('<svg', '<svg width="13" height="13"')} ${esc(e.next_service_date || '')}</span>` : ''}` },
+      { label: t('current_site'), fmt: (e) => esc(e.project_name || e.current_location || t('yard')) },
+      { label: t('operator'), k: 'operator' },
+      { label: t('incomes'), cls: 'n', fmt: (e) => short(e.income) }, { label: t('expenses'), cls: 'n', fmt: (e) => short(e.expense) },
+      { label: t('profit'), cls: 'n', fmt: (e) => `<span class="${sgn(e.profit)}">${short(e.profit)}</span>` },
+    ], { onRow: true });
+    bindRows($('#el'), rows, (e) => (location.hash = `equipment/${e.id}`));
+  };
+  $('#q').oninput = (e) => { f.q = e.target.value; draw(); };
+  $('#fs').onchange = (e) => { f.status = e.target.value; draw(); };
+  $('#fc').onchange = (e) => { f.cat = e.target.value; draw(); };
+  $('#fr').onclick = () => fleetReport();
+  if ($('#ne')) $('#ne').onclick = async () => {
+    const projects = await projectsList();
+    modal({ title: t('new_equipment'), html: catList, fields: eqFields(projects), values: { status: 'idle', ownership: 'owned' }, wide: true, onSubmit: async (v) => { const r = await api('/equipment', { method: 'POST', body: v }); location.hash = `equipment/${r.id}`; } });
+  };
+  draw();
+}
+
+async function machine(main, id, tab) {
+  const e = await api('/equipment/' + id);
+  const w = can('equipment', 'w');
+  setTitle(`${e.code} ${e.name}`);
+  const k = (l, v, s, cls = '') => `<div class="kpi"><div><div class="l">${l}</div><div class="v ${cls}">${v}</div>${s ? `<div class="s">${s}</div>` : ''}</div></div>`;
+  main.innerHTML = `<div class="ph"><div class="grow"><a href="#equipment" class="small">${t('equipment')}</a><h1>${esc(e.code)} · ${esc(e.name)}</h1>
+    <p class="muted">${chip(e.status)} ${esc([e.category, e.make, e.model, e.year].filter(Boolean).join(' · '))} · ${t('current_site')}: <b>${esc(e.project_name || e.current_location || t('yard'))}</b></p></div>
+    <button class="btn" id="rp">${icon('print')} ${t('eq_report')}</button>
+    ${w ? `<button class="btn" id="mv">${icon('move')} ${t('move')}</button><button class="btn o" id="mt">${icon('wrench')} ${t('add_maint')}</button><button class="btn" id="ed">${t('edit')}</button><button class="btn d" id="dl">${t('del')}</button>` : ''}</div>
+    <div class="kpis">${k(t('incomes'), short(e.income))}${k(t('expenses'), short(e.expense), `${t('maintenance')}: ${short(e.maint_cost)} · ${t('fuel')}: ${short(e.fuel)}`)}${k(e.profit >= 0 ? t('profit') : t('loss'), short(e.profit), '', sgn(e.profit))}
+    ${k(t('meter_hours'), num(e.meter_hours))}${k(t('next_service'), esc(e.next_service_date || '—'), e.next_service_hours ? `${num(e.next_service_hours)} h` : '', e.alerts.length ? 'neg' : '')}${k(t('purchase_cost'), short(e.purchase_cost), esc(e.purchase_date || ''))}</div>
+    <div class="grid g32" style="margin-bottom:16px"><div class="card"><h2>${t('monthly_fin')}</h2><div class="chartbox sm"><canvas id="ec"></canvas></div></div>
+    <div class="card"><dl class="kv">${[[t('plate'), e.plate], [t('serial'), e.serial], [t('operator'), e.operator], [t('ownership'), t(e.ownership)], [t('daily_rate'), e.daily_rate ? money(e.daily_rate) : ''], [t('notes'), e.notes]].map(([a, b]) => `<dt>${a}</dt><dd>${esc(b || '—')}</dd>`).join('')}</dl></div></div>
+    <div class="tabs">${[['maint', 'maint_history'], ['moves', 'moves'], ['ledger', 'ledger']].map(([x, l]) => `<button data-t="${x}" class="${x === tab ? 'on' : ''}">${t(l)}</button>`).join('')}</div><div id="tb"></div>`;
+  $$('.tabs button').forEach((b) => (b.onclick = () => (location.hash = `equipment/${id}/${b.dataset.t}`)));
+  chart($('#ec'), { type: 'bar', data: { labels: e.monthly.map((m) => m.ym), datasets: [{ label: t('incomes'), data: e.monthly.map((m) => m.income), backgroundColor: C.pri, borderRadius: 3 }, { label: t('expenses'), data: e.monthly.map((m) => m.expense), backgroundColor: C.acc, borderRadius: 3 }] }, options: { scales: { y: { ticks: { callback: (v) => short(v) } } } } });
+  const reload = () => machine(main, id, tab);
+  $('#rp').onclick = () => machineReport(e);
+  if (w) {
+    $('#ed').onclick = async () => { const projects = await projectsList(); modal({ title: t('edit'), html: catList, wide: true, fields: eqFields(projects), values: e, onSubmit: async (v) => { await api('/equipment/' + id, { method: 'PUT', body: v }); toast(t('saved')); reload(); } }); };
+    $('#dl').onclick = () => confirmDel(async () => { await api('/equipment/' + id, { method: 'DELETE' }); location.hash = 'equipment'; });
+    $('#mv').onclick = async () => {
+      const projects = await projectsList();
+      modal({ title: t('move'), fields: [
+        { name: 'current_project_id', label: t('project'), type: 'select', blank: t('yard'), options: projects.filter((p) => p.status !== 'completed').map((p) => [p.id, p.name]), value: e.current_project_id },
+        { name: 'current_location', label: t('location'), value: e.current_location }, { name: 'move_date', label: t('date'), type: 'date', value: today() },
+        { name: 'status', label: t('status'), type: 'select', blank: false, options: STATUS_E.map((s) => [s, t(s)]), value: e.current_project_id ? e.status : 'working' },
+        { name: 'move_note', label: t('notes'), full: true }],
+        onSubmit: async (v) => { v.current_project_id = v.current_project_id || null; await api('/equipment/' + id, { method: 'PUT', body: v }); toast(t('saved')); location.hash = `equipment/${id}/moves`; reload(); } });
+    };
+    $('#mt').onclick = () => modal({ title: t('add_maint'), fields: [
+      { name: 'date', label: t('date'), type: 'date', required: true, value: today() }, { name: 'type', label: t('type'), type: 'select', blank: false, options: MT.map((x) => [x, t(x)]) },
+      { name: 'description', label: t('description'), required: true, full: true }, { name: 'parts', label: t('parts'), full: true },
+      { name: 'cost', label: t('amount'), type: 'number' }, { name: 'meter_hours', label: t('meter_hours'), type: 'number', value: e.meter_hours },
+      { name: 'performed_by', label: t('performed_by') }, { name: 'downtime_days', label: t('downtime'), type: 'number' },
+      { name: 'next_date', label: t('next_date'), type: 'date' }, { name: 'set_status', label: t('status'), type: 'select', blank: '—', options: STATUS_E.map((s) => [s, t(s)]) }],
+      onSubmit: async (v) => { await api(`/equipment/${id}/maintenance`, { method: 'POST', body: v }); toast(t('saved')); location.hash = `equipment/${id}/maint`; reload(); } });
+  }
+  const el = $('#tb');
+  if (tab === 'moves') el.innerHTML = `<div class="card p0">${table(e.moves, [{ label: t('date'), k: 'date' }, { label: t('from'), k: 'from_text' }, { label: t('to'), fmt: (m) => esc(m.project_name || m.to_location || t('yard')) }, { label: t('notes'), k: 'note' }, { label: t('by'), k: 'user_name' }])}</div>`;
+  else if (tab === 'ledger') { el.innerHTML = '<div id="lg"></div>'; await ledger($('#lg'), { equipment_id: id, canWrite: w || can('accounting', 'w'), title: `${t('ledger')} - ${e.code}`, onChange: reload }); }
+  else {
+    el.innerHTML = `<div class="card p0">${table(e.maintenance, [
+      { label: t('date'), fmt: (m) => `<span class="nowrap">${esc(m.date)}</span>` }, { label: t('type'), fmt: (m) => esc(t(m.type)) }, { label: t('description'), fmt: (m) => `${esc(m.description || '')}<div class="small muted">${esc(m.parts || '')}</div>` },
+      { label: t('performed_by'), k: 'performed_by' }, { label: t('downtime'), cls: 'n', k: 'downtime_days' }, { label: t('amount'), cls: 'n', fmt: (m) => money(m.cost) },
+      ...(w ? [{ label: '', fmt: (m) => `<button class="btn sm d" data-d="${m.id}">${t('del')}</button>` }] : [])],
+    { foot: [{}, {}, {}, {}, {}, { cls: 'n', html: money(e.maintenance.reduce((a, m) => a + (m.cost || 0), 0)) }, ...(w ? [{}] : [])] })}</div>`;
+    $$('[data-d]', el).forEach((b) => (b.onclick = () => confirmDel(async () => { await api('/maintenance/' + b.dataset.d, { method: 'DELETE' }); reload(); })));
+  }
+}
+
+function machineReport(e) {
+  const kv = (rows) => `<table>${rows.map(([a, b]) => `<tr><th style="width:35%">${a}</th><td>${b}</td></tr>`).join('')}</table>`;
+  printDoc(t('eq_report'), `<h2>${esc(e.code)} · ${esc(e.name)}</h2>
+    ${kv([[t('eq_cat'), esc(e.category || '')], [`${t('make')} / ${t('model')}`, esc([e.make, e.model, e.year].filter(Boolean).join(' / '))], [t('plate'), esc(e.plate || '')], [t('status'), esc(t(e.status))], [t('current_site'), esc(e.project_name || e.current_location || t('yard'))], [t('operator'), esc(e.operator || '')], [t('meter_hours'), num(e.meter_hours)], [t('next_service'), esc(e.next_service_date || '')]])}
+    <h3 style="margin-top:14px">${t('finance')}</h3>${kv([[t('incomes'), money(e.income)], [t('expenses'), money(e.expense)], [t('maintenance'), money(e.maint_cost)], [t('fuel'), money(e.fuel)], [t('profit'), `<b>${money(e.profit)}</b>`]])}
+    <h3 style="margin-top:14px">${t('maint_history')}</h3><table><thead><tr><th>${t('date')}</th><th>${t('type')}</th><th>${t('description')}</th><th>${t('parts')}</th><th>${t('amount')}</th></tr></thead><tbody>${e.maintenance.map((m) => `<tr><td>${esc(m.date)}</td><td>${esc(t(m.type))}</td><td>${esc(m.description || '')}</td><td>${esc(m.parts || '')}</td><td>${money(m.cost)}</td></tr>`).join('')}</tbody></table>
+    <h3 style="margin-top:14px">${t('moves')}</h3><table><thead><tr><th>${t('date')}</th><th>${t('from')}</th><th>${t('to')}</th></tr></thead><tbody>${e.moves.map((m) => `<tr><td>${esc(m.date)}</td><td>${esc(m.from_text || '')}</td><td>${esc(m.project_name || m.to_location || '')}</td></tr>`).join('')}</tbody></table>`, { subtitle: e.code });
+}
+
+async function fleetReport() {
+  const y = new Date().getFullYear();
+  modal({ title: t('fleet_report'), fields: [{ name: 'from', label: t('from'), type: 'date', value: `${y}-01-01` }, { name: 'to', label: t('to'), type: 'date', value: today() }], okText: t('preview'), onSubmit: async (v) => {
+    const r = await api(`/equipment-report?from=${v.from || ''}&to=${v.to || ''}`);
+    const tot = r.rows.reduce((a, e) => ({ i: a.i + e.income, x: a.x + e.expense, m: a.m + e.maint_cost }), { i: 0, x: 0, m: 0 });
+    printDoc(t('fleet_report'), `<p>${t('from')} ${esc(v.from || '')} ${t('to')} ${esc(v.to || '')} · ${r.rows.length} · ${Object.entries(r.byStatus).map(([s, n]) => `${esc(t(s))}: ${n}`).join(' · ')}</p>
+      <table><thead><tr><th>${t('eq_code')}</th><th>${t('eq_name')}</th><th>${t('status')}</th><th>${t('current_site')}</th><th>${t('maintenance')}</th><th>${t('downtime')}</th><th>${t('incomes')}</th><th>${t('expenses')}</th><th>${t('profit')}</th></tr></thead>
+      <tbody>${r.rows.map((e) => `<tr><td>${esc(e.code)}</td><td>${esc(e.name)}</td><td>${esc(t(e.status))}</td><td>${esc(e.project_name || e.current_location || '')}</td><td>${e.maint_count.n}</td><td>${e.maint_count.d}</td><td>${short(e.income)}</td><td>${short(e.expense)}</td><td>${short(e.profit)}</td></tr>`).join('')}</tbody>
+      <tfoot><tr><td colspan="6">${t('total')}</td><td>${short(tot.i)}</td><td>${short(tot.x)}</td><td>${short(tot.i - tot.x)}</td></tr></tfoot></table>`, { subtitle: `${v.from || ''} - ${v.to || ''}` });
+  } });
+}

@@ -1,0 +1,157 @@
+// Fills an EMPTY database with sample data so you can try the system. Run: npm run seed
+// Sample logins (password for all: demo1234): manager@demo.local, accountant@demo.local,
+// eng1@demo.local, eng2@demo.local, fleet@demo.local
+import bcrypt from 'bcryptjs';
+import { all, get, run, tx, setSetting, getSetting } from '../server/db.js';
+
+if (get('SELECT id FROM projects LIMIT 1')) { console.log('Database already has projects; seed skipped.'); process.exit(0); }
+
+let seed = 7;
+const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+const between = (a, b) => Math.round(a + rnd() * (b - a));
+const pad = (n) => String(n).padStart(2, '0');
+const now = new Date();
+const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+const addDays = (s, n) => { const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const Y = now.getFullYear();
+
+tx(() => {
+  setSetting('company', { ...getSetting('company', {}), name: 'شركة الرافدين للمقاولات العامة', name_en: 'Al-Rafidain General Contracting', currency: 'IQD', address: 'بغداد - المنصور', phone: '07700000000', email: 'info@company.local', color: '#f26b1d', footer: 'شركة الرافدين للمقاولات العامة - بغداد' });
+  setSetting('template', { header_note: 'تقرير صادر من نظام إدارة الشركة', footer_note: 'سري - للاستخدام الداخلي', show_logo: true, signature_1: 'مهندس الموقع', signature_2: 'مدير المشروع', signature_3: 'المدير العام', paper: 'A4' });
+
+  const hash = bcrypt.hashSync('demo1234', 10);
+  const U = {};
+  for (const [k, name, role] of [['manager', 'م. أحمد كريم', 'manager'], ['accountant', 'سارة علي', 'accountant'], ['eng1', 'م. علي حسين', 'engineer'], ['eng2', 'م. زينب محمد', 'engineer'], ['fleet', 'حيدر جاسم', 'fleet']])
+    U[k] = Number(run('INSERT INTO users(name,email,password_hash,role) VALUES(?,?,?,?)', name, `${k}@demo.local`, hash, role).lastInsertRowid);
+
+  const projects = [
+    { code: 'PRJ-2026-001', name: 'مجمع سكني - حي الجامعة', type: 'contracting', client: 'هيئة الاستثمار', location: 'بغداد - الجامعة', contract_value: 4_800_000_000, start: addDays(today, -260), end: addDays(today, 200), status: 'active', tpl: 'building', lag: 6, eng: 'eng1' },
+    { code: 'PRJ-2026-002', name: 'تأهيل طريق الدورة - المرحلة الثانية', type: 'contracting', client: 'أمانة بغداد', location: 'بغداد - الدورة', contract_value: 2_350_000_000, start: addDays(today, -180), end: addDays(today, 120), status: 'active', tpl: 'road', lag: 14, eng: 'eng2' },
+    { code: 'SUP-2026-003', name: 'تجهيز رافعات شوكية لمعمل الإسمنت', type: 'supply', client: 'الشركة العامة للإسمنت', location: 'كربلاء', contract_value: 960_000_000, start: addDays(today, -90), end: addDays(today, 60), status: 'active', tpl: 'supply', lag: -3, eng: 'eng1' },
+    { code: 'PRJ-2025-014', name: 'بناية مدرسة 18 صف', type: 'contracting', client: 'مديرية تربية بغداد', location: 'بغداد - الكرخ', contract_value: 1_450_000_000, start: addDays(today, -520), end: addDays(today, -40), status: 'completed', tpl: 'building', lag: 0, eng: 'eng2', done: true },
+    { code: 'PRJ-2027-001', name: 'مستشفى 100 سرير - تصاميم وتحضير', type: 'contracting', client: 'وزارة الصحة', location: 'بابل', contract_value: 12_000_000_000, start: addDays(today, 30), end: addDays(today, 900), status: 'planning', tpl: 'building', lag: 0, eng: 'eng2' },
+  ];
+  const TPL = {
+    building: [['الأعمال التحضيرية وتهيئة الموقع', 5, [['تسوية الموقع', 1], ['السياج والكرفانات', 1]]], ['الحفريات والأسس', 15, [['الحفريات', 1], ['صب النظافة', 1], ['الأسس والقواعد', 3]]], ['الهيكل الخرساني', 30, [['أعمدة الطابق الأرضي', 1], ['سقف الطابق الأرضي', 1], ['الطابق الأول', 2], ['الطابق الثاني', 2]]], ['أعمال البناء والجدران', 12], ['الأعمال الكهربائية', 8], ['الأعمال الصحية والميكانيكية', 10], ['التشطيبات', 17, [['اللبخ', 1], ['الكاشي والسيراميك', 1], ['الصبغ', 1]]], ['الفحص والتسليم', 3]],
+    road: [['المسح وتهيئة الموقع', 5], ['الأعمال الترابية', 20, [['الحفر', 1], ['الدفن والحدل', 1]]], ['طبقة السبيس', 15], ['شبكات تصريف الأمطار', 15], ['طبقات الإسفلت', 25, [['الطبقة الأساس', 1], ['الطبقة الرابطة', 1], ['الطبقة السطحية', 1]]], ['الأرصفة والمقرنص', 10], ['العلامات والإنارة', 7], ['الفحص والتسليم', 3]],
+    supply: [['إعداد المواصفات والعروض', 10], ['التعاقد مع المورد', 10], ['التصنيع / التجهيز', 35], ['الشحن والتخليص', 20], ['التسليم والفحص', 15], ['التدريب والضمان', 10]],
+  };
+  const P = [];
+  for (const p of projects) {
+    const id = Number(run('INSERT INTO projects(code,name,type,client,location,manager_id,contract_value,start_date,end_date,status,scope) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+      p.code, p.name, p.type, p.client, p.location, U.manager, p.contract_value, p.start, p.end, p.status,
+      `نطاق العمل: ${p.name} لصالح ${p.client}.\n- تنفيذ الأعمال وفق المخططات والمواصفات المعتمدة.\n- توفير المواد والعمالة والآليات اللازمة.\n- الفحص والتسليم الأولي والنهائي.\nغير مشمول: الأثاث والتجهيزات الطبية/الخاصة ما لم يرد بأمر تغييري.`).lastInsertRowid);
+    P.push({ ...p, id });
+    run('INSERT INTO user_projects(user_id,project_id) VALUES(?,?)', U[p.eng], id);
+    const span = (new Date(p.end) - new Date(p.start)) / 864e5;
+    const tpl = TPL[p.tpl]; let acc = 0;
+    const budgetTotal = p.contract_value * 0.82;
+    tpl.forEach(([name, w, children], i) => {
+      const s0 = i ? Math.round(span * acc / 100 * 0.85) : 0, e0 = i === tpl.length - 1 ? span : Math.max(Math.round(span * Math.min(100, acc + w * 1.6) / 100), s0 + 5);
+      acc += w;
+      const st = addDays(p.start, s0), en = addDays(p.start, e0);
+      const prog = (s, e) => { if (p.done) return 100; const t = new Date(today), a = new Date(s), b = new Date(e); const pl = t >= b ? 100 : t < a ? 0 : 100 * (t - a) / (b - a); return Math.max(0, Math.min(100, Math.round(pl - p.lag + (rnd() * 8 - 4)))); };
+      const pid = Number(run('INSERT INTO wbs_items(project_id,name,weight,budget,start_date,end_date,actual_progress,sort) VALUES(?,?,?,?,?,?,?,?)', id, name, w, children ? 0 : Math.round(budgetTotal * w / 100), st, en, children ? 0 : prog(st, en), i).lastInsertRowid);
+      if (children) {
+        const tw = children.reduce((a, c) => a + c[1], 0), cs = (new Date(en) - new Date(st)) / 864e5; let ca = 0;
+        children.forEach(([cn, cw], j) => {
+          const a = addDays(st, Math.round(cs * ca / tw)); ca += cw; const b = addDays(st, Math.round(cs * ca / tw));
+          run('INSERT INTO wbs_items(project_id,parent_id,name,weight,budget,start_date,end_date,actual_progress,sort) VALUES(?,?,?,?,?,?,?,?,?)', id, pid, cn, cw, Math.round(budgetTotal * w / 100 * cw / tw), a, b, prog(a, b), j);
+        });
+      }
+    });
+    run('INSERT INTO project_log(project_id,user_id,text,created_at) VALUES(?,?,?,?)', id, U.manager, 'إنشاء المشروع وتجزئة العمل', p.start + ' 09:00:00');
+  }
+
+  // Equipment fleet
+  const cats = [['رافعة برجية', 'Liebherr', 'Crane'], ['كرين متحرك', 'Tadano', 'Crane'], ['شفل', 'CAT', '950H'], ['حفارة', 'Komatsu', 'PC220'], ['قلاب', 'Mercedes', 'Actros'], ['حادلة', 'Dynapac', 'CA250'], ['كريدر', 'CAT', '140K'], ['خباطة كونكريت', 'Putzmeister', 'Mixer'], ['مولدة', 'Perkins', '250KVA'], ['رافعة شوكية', 'Toyota', '8FD']];
+  const statuses = ['working', 'working', 'working', 'working', 'idle', 'maintenance', 'working', 'broken'];
+  const active = P.filter(p => p.status === 'active');
+  const E = [];
+  for (let i = 0; i < 28; i++) {
+    const [cat, make, model] = cats[i % cats.length];
+    const st = statuses[i % statuses.length];
+    const prj = st === 'working' ? active[i % active.length] : null;
+    const ns = addDays(today, between(-10, 60));
+    const id = Number(run(`INSERT INTO equipment(code,name,category,make,model,year,plate,status,current_project_id,current_location,operator,purchase_date,purchase_cost,daily_rate,meter_hours,next_service_date,next_service_hours) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      `EQ-${pad(i + 1).padStart(3, '0')}`, `${cat} ${make}`, cat, make, model, between(2012, 2024), `${between(10000, 99999)} بغداد`, st, prj?.id ?? null, prj ? prj.location : 'ساحة الآليات - المقر', ['عباس', 'كاظم', 'مصطفى', 'رعد', 'سجاد'][i % 5], `${between(2015, 2024)}-0${between(1, 9)}-15`,
+      between(40, 600) * 1_000_000, between(15, 90) * 10_000, between(1500, 12000), ns, null).lastInsertRowid);
+    E.push({ id, prj, cat });
+    run('INSERT INTO equipment_moves(equipment_id,from_text,to_project_id,to_location,date,note,user_id) VALUES(?,?,?,?,?,?,?)', id, 'ساحة الآليات - المقر', prj?.id ?? null, prj ? prj.location : 'ساحة الآليات - المقر', addDays(today, -between(20, 200)), 'نقل للعمل', U.fleet);
+    for (let k = 0; k < between(1, 4); k++) {
+      const d = addDays(today, -between(5, 320)); const cost = between(2, 40) * 100_000;
+      const type = ['preventive', 'corrective', 'breakdown', 'inspection'][between(0, 3)];
+      const desc = { preventive: 'تبديل دهن وفلاتر', corrective: 'تصليح منظومة هيدروليك', breakdown: 'عطل محرك وتبديل قطع', inspection: 'فحص دوري' }[type];
+      const tid = Number(run(`INSERT INTO transactions(kind,date,amount,category,description,equipment_id,project_id,source,created_by) VALUES('expense',?,?,?,?,?,?,'maintenance',?)`, d, cost, 'صيانة', `EQ-${pad(i + 1).padStart(3, '0')} - ${desc}`, id, prj?.id ?? null, U.fleet).lastInsertRowid);
+      run('INSERT INTO maintenance(equipment_id,date,type,description,parts,cost,performed_by,downtime_days,transaction_id,created_by) VALUES(?,?,?,?,?,?,?,?,?,?)', id, d, type, desc, type === 'preventive' ? 'فلتر زيت، فلتر هواء، دهن محرك' : 'قطع غيار', cost, 'ورشة الشركة', between(0, 5), tid, U.fleet);
+    }
+    // monthly fuel + rental income for working machines
+    for (let m = 1; m <= now.getMonth() + 1; m++) {
+      const d = `${Y}-${pad(m)}-${pad(between(1, 27))}`;
+      if (d > today) continue;
+      run(`INSERT INTO transactions(kind,date,amount,category,description,equipment_id,project_id,created_by) VALUES('expense',?,?,?,?,?,?,?)`, d, between(8, 30) * 100_000, 'وقود', 'وقود شهري', id, prj?.id ?? null, U.fleet);
+      if (i % 3 === 0) run(`INSERT INTO transactions(kind,date,amount,category,description,equipment_id,party,created_by) VALUES('income',?,?,?,?,?,?,?)`, d, between(20, 70) * 100_000, 'إيجار آليات', 'تأجير الآلية لجهة خارجية', id, 'شركة النخيل', U.accountant);
+    }
+  }
+
+  // Project ledger: materials, labour, subcontractors + client payments
+  const ecats = [['مواد', 0.45], ['عمالة', 0.22], ['مقاولون ثانويون', 0.18], ['نقل', 0.05], ['مصاريف إدارية للمشروع', 0.04]];
+  for (const p of P.filter(p => p.status !== 'planning')) {
+    const c = calcEnd(p);
+    const days = Math.max(1, (Math.min(new Date(today), new Date(p.end)) - new Date(p.start)) / 864e5);
+    const spend = p.contract_value * 0.82 * (p.done ? 0.97 : Math.min(1, days / ((new Date(p.end) - new Date(p.start)) / 864e5)) * (p.lag > 5 ? 1.05 : 0.95));
+    for (const [cat, share] of ecats) {
+      const n = between(5, 10);
+      for (let k = 0; k < n; k++) {
+        const d = addDays(p.start, Math.round(days * (k + rnd()) / n));
+        const leaf = get('SELECT id FROM wbs_items w WHERE project_id = ? AND NOT EXISTS (SELECT 1 FROM wbs_items c WHERE c.parent_id = w.id) AND start_date <= ? ORDER BY start_date DESC LIMIT 1', p.id, d);
+        run(`INSERT INTO transactions(kind,date,amount,category,description,project_id,wbs_id,party,created_by) VALUES('expense',?,?,?,?,?,?,?,?)`, d, Math.round(spend * share / n / 1000) * 1000, cat,
+          { 'مواد': 'حديد وسمنت وحصو', 'عمالة': 'أجور عمال يومية', 'مقاولون ثانويون': 'مستخلص مقاول ثانوي', 'نقل': 'نقل مواد', 'مصاريف إدارية للمشروع': 'مصاريف موقع' }[cat], p.id, leaf?.id ?? null, cat === 'مواد' ? 'معمل حديد الشمال' : null, U.accountant);
+      }
+    }
+    run(`INSERT INTO transactions(kind,date,amount,category,description,project_id,party,created_by) VALUES('income',?,?,?,?,?,?,?)`, addDays(p.start, 10), p.contract_value * 0.1, 'دفعة مقدمة', 'السلفة التشغيلية 10%', p.id, p.client, U.accountant);
+    const certs = p.done ? 6 : Math.floor(days / 45);
+    for (let k = 1; k <= certs; k++)
+      run(`INSERT INTO transactions(kind,date,amount,category,description,project_id,party,reference,created_by) VALUES('income',?,?,?,?,?,?,?,?)`, addDays(p.start, Math.min(days, 45 * k)), Math.round(p.contract_value * (p.done ? 0.9 / 6 : 0.11) / 1000) * 1000, 'مستخلص', `المستخلص رقم ${k}`, p.id, p.client, `CERT-${k}`, U.accountant);
+  }
+  function calcEnd() { return null; }
+
+  // General company expenses
+  for (let m = 1; m <= now.getMonth() + 1; m++) {
+    for (const [cat, amt, desc] of [['إيجار ومكتب', 6_000_000, 'إيجار المقر'], ['مركبات', between(20, 40) * 100_000, 'سيارات الإدارة'], ['رسوم وضرائب', between(10, 30) * 100_000, 'رسوم حكومية'], ['خدمات', between(8, 15) * 100_000, 'كهرباء وإنترنت ومولدة']])
+      run(`INSERT INTO transactions(kind,date,amount,category,description,created_by) VALUES('expense',?,?,?,?,?)`, `${Y}-${pad(m)}-05` > today ? today : `${Y}-${pad(m)}-05`, amt, cat, desc, U.accountant);
+  }
+
+  // Employees and payroll
+  const jobs = [['مهندس مدني', 'الهندسة', 2_200_000], ['مهندس كهرباء', 'الهندسة', 2_000_000], ['محاسب', 'الحسابات', 1_500_000], ['مشرف موقع', 'المواقع', 1_300_000], ['سائق آلية', 'الآليات', 1_000_000], ['ميكانيكي', 'الآليات', 1_100_000], ['حارس', 'الخدمات', 700_000], ['مدير إداري', 'الإدارة', 3_000_000]];
+  const names = ['علي حسين', 'زينب محمد', 'سارة علي', 'حيدر جاسم', 'عباس كريم', 'كاظم ناصر', 'مصطفى عادل', 'رعد سلمان', 'سجاد فلاح', 'نور الهدى', 'محمد جواد', 'ياسر عبد', 'حسن فاضل', 'مريم قاسم', 'أحمد كريم', 'عمار طالب'];
+  names.forEach((n, i) => { const [job, dep, sal] = jobs[i % jobs.length]; run('INSERT INTO employees(name,job_title,department,phone,base_salary,allowances,hire_date,status,project_id) VALUES(?,?,?,?,?,?,?,?,?)', n, job, dep, `0770${between(1000000, 9999999)}`, sal, Math.round(sal * 0.15), `${between(2016, 2025)}-0${between(1, 9)}-01`, 'active', dep === 'المواقع' || dep === 'الهندسة' ? active[i % active.length].id : null); });
+  const emps = all('SELECT * FROM employees');
+  for (let m = 1; m <= now.getMonth(); m++) {
+    const period = `${Y}-${pad(m)}`;
+    const rid = Number(run('INSERT INTO payroll_runs(period,created_by) VALUES(?,?)', period, U.accountant).lastInsertRowid);
+    let total = 0;
+    for (const e of emps) { const ot = rnd() < 0.3 ? between(1, 3) * 50_000 : 0, ded = rnd() < 0.15 ? 50_000 : 0, net = e.base_salary + e.allowances + ot - ded; total += net; run('INSERT INTO payroll_lines(run_id,employee_id,employee_name,base,allowances,overtime,deductions,net) VALUES(?,?,?,?,?,?,?,?)', rid, e.id, e.name, e.base_salary, e.allowances, ot, ded, net); }
+    const last = new Date(Date.UTC(Y, m, 0)).toISOString().slice(0, 10);
+    const tid = Number(run(`INSERT INTO transactions(kind,date,amount,category,description,source,created_by) VALUES('expense',?,?,?,?,'payroll',?)`, last, total, 'رواتب', `رواتب شهر ${period}`, U.accountant).lastInsertRowid);
+    run("UPDATE payroll_runs SET total = ?, status = 'posted', transaction_id = ? WHERE id = ?", total, tid, rid);
+  }
+
+  // Daily reports for the last 10 days
+  const weather = ['مشمس', 'غائم جزئيًا', 'مغبر', 'ممطر خفيف'];
+  const work = ['صب سقف الطابق الثاني بمساحة 450 م²', 'استمرار أعمال البناء بالطابق الأول', 'حدل طبقة السبيس للمقطع 2+300 إلى 2+800', 'نصب أنابيب تصريف قطر 600 ملم بطول 120 م', 'استلام 3 رافعات شوكية في ميناء أم قصر', 'تسليح أعمدة الطابق الثالث'];
+  const issues = ['', '', 'تأخر وصول الحديد من المورد يومين', '', 'عطل في الخباطة EQ-008 أوقف الصب ساعتين', ''];
+  for (let d = 10; d >= 0; d--) {
+    const date = addDays(today, -d);
+    for (const p of active) {
+      if (d === 0 && p.eng === 'eng2') continue; // one report still missing today
+      const k = between(0, 5);
+      run(`INSERT INTO daily_reports(project_id,user_id,date,weather,manpower,equipment_used,work_done,plan_tomorrow,issues,safety,status,reviewed_by,reviewed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        p.id, U[p.eng], date, weather[between(0, 3)], between(18, 65), 'شفل 1، قلاب 3، خباطة 1', work[k], 'استمرار العمل حسب الجدول', issues[k] || null, 'لا توجد حوادث', d > 2 ? 'approved' : 'submitted', d > 2 ? U.manager : null, d > 2 ? date + ' 20:00:00' : null);
+    }
+  }
+
+  run('INSERT INTO notices(title,body,priority,created_by) VALUES(?,?,?,?)', 'اجتماع شهري لمدراء المشاريع', 'يوم الأحد الساعة 10 صباحًا في المقر. يرجى تجهيز تقرير الإنجاز.', 'normal', 1);
+  run('INSERT INTO notices(title,body,project_id,priority,created_by) VALUES(?,?,?,?,?)', 'تعليمات السلامة', 'الالتزام بلبس الخوذة والحزام في كل الأوقات. أي مخالفة تُسجّل.', P[0].id, 'high', U.manager);
+});
+console.log('Sample data added. Sample logins (password demo1234): manager@demo.local, accountant@demo.local, eng1@demo.local, eng2@demo.local, fleet@demo.local');

@@ -1,0 +1,136 @@
+// Database layer: built-in SQLite (node:sqlite), no native build needed.
+import { DatabaseSync } from 'node:sqlite';
+import fs from 'node:fs';
+import path from 'node:path';
+import bcrypt from 'bcryptjs';
+
+const DATA_DIR = process.env.DATA_DIR || path.resolve('data');
+fs.mkdirSync(path.join(DATA_DIR, 'uploads'), { recursive: true });
+export const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
+
+export const db = new DatabaseSync(path.join(DATA_DIR, 'erp.sqlite'));
+db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  password_hash TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'viewer', phone TEXT, lang TEXT DEFAULT 'ar',
+  active INTEGER NOT NULL DEFAULT 1, created_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS projects (
+  id INTEGER PRIMARY KEY, code TEXT, name TEXT NOT NULL, type TEXT NOT NULL DEFAULT 'contracting',
+  client TEXT, location TEXT, manager_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  contract_value REAL DEFAULT 0, start_date TEXT, end_date TEXT, status TEXT DEFAULT 'planning',
+  scope TEXT, description TEXT, created_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS user_projects (
+  user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE,
+  PRIMARY KEY (user_id, project_id));
+CREATE TABLE IF NOT EXISTS wbs_items (
+  id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  parent_id INTEGER REFERENCES wbs_items(id) ON DELETE CASCADE, name TEXT NOT NULL, weight REAL DEFAULT 1,
+  budget REAL DEFAULT 0, start_date TEXT, end_date TEXT, actual_progress REAL DEFAULT 0, sort INTEGER DEFAULT 0,
+  assignee TEXT, created_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS project_log (
+  id INTEGER PRIMARY KEY, project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE,
+  user_id INTEGER, text TEXT, created_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS equipment (
+  id INTEGER PRIMARY KEY, code TEXT NOT NULL, name TEXT NOT NULL, category TEXT, make TEXT, model TEXT, year INTEGER,
+  plate TEXT, serial TEXT, status TEXT DEFAULT 'idle', ownership TEXT DEFAULT 'owned',
+  current_project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL, current_location TEXT, operator TEXT,
+  purchase_date TEXT, purchase_cost REAL DEFAULT 0, daily_rate REAL DEFAULT 0, meter_hours REAL DEFAULT 0,
+  next_service_date TEXT, next_service_hours REAL, notes TEXT, created_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS equipment_moves (
+  id INTEGER PRIMARY KEY, equipment_id INTEGER REFERENCES equipment(id) ON DELETE CASCADE,
+  from_text TEXT, to_project_id INTEGER, to_location TEXT, date TEXT, note TEXT, user_id INTEGER,
+  created_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS maintenance (
+  id INTEGER PRIMARY KEY, equipment_id INTEGER REFERENCES equipment(id) ON DELETE CASCADE, date TEXT,
+  type TEXT, description TEXT, parts TEXT, cost REAL DEFAULT 0, meter_hours REAL, performed_by TEXT,
+  downtime_days REAL DEFAULT 0, next_date TEXT, transaction_id INTEGER, created_by INTEGER,
+  created_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS transactions (
+  id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('expense','income')), date TEXT NOT NULL,
+  amount REAL NOT NULL, category TEXT, description TEXT, party TEXT, reference TEXT,
+  project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL, wbs_id INTEGER REFERENCES wbs_items(id) ON DELETE SET NULL,
+  equipment_id INTEGER REFERENCES equipment(id) ON DELETE SET NULL, source TEXT,
+  created_by INTEGER, created_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS employees (
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, job_title TEXT, department TEXT, phone TEXT, email TEXT,
+  base_salary REAL DEFAULT 0, allowances REAL DEFAULT 0, hire_date TEXT, status TEXT DEFAULT 'active',
+  project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL, national_id TEXT, notes TEXT,
+  created_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS payroll_runs (
+  id INTEGER PRIMARY KEY, period TEXT NOT NULL UNIQUE, status TEXT DEFAULT 'draft', total REAL DEFAULT 0,
+  transaction_id INTEGER, created_by INTEGER, created_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS payroll_lines (
+  id INTEGER PRIMARY KEY, run_id INTEGER REFERENCES payroll_runs(id) ON DELETE CASCADE,
+  employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL, employee_name TEXT, base REAL DEFAULT 0,
+  allowances REAL DEFAULT 0, overtime REAL DEFAULT 0, deductions REAL DEFAULT 0, net REAL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS daily_reports (
+  id INTEGER PRIMARY KEY, project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE, user_id INTEGER REFERENCES users(id),
+  date TEXT NOT NULL, weather TEXT, manpower INTEGER DEFAULT 0, equipment_used TEXT, work_done TEXT,
+  plan_tomorrow TEXT, issues TEXT, safety TEXT, status TEXT DEFAULT 'submitted', review_note TEXT,
+  reviewed_by INTEGER, reviewed_at TEXT, created_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS report_photos (
+  id INTEGER PRIMARY KEY, report_id INTEGER REFERENCES daily_reports(id) ON DELETE CASCADE,
+  filename TEXT NOT NULL, caption TEXT);
+CREATE TABLE IF NOT EXISTS notices (
+  id INTEGER PRIMARY KEY, title TEXT NOT NULL, body TEXT, project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE,
+  priority TEXT DEFAULT 'normal', created_by INTEGER, created_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS notifications (
+  id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, title TEXT, body TEXT,
+  link TEXT, read INTEGER DEFAULT 0, created_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS audit_log (
+  id INTEGER PRIMARY KEY, user_id INTEGER, action TEXT, entity TEXT, entity_id INTEGER, detail TEXT,
+  created_at TEXT DEFAULT (datetime('now')));
+CREATE INDEX IF NOT EXISTS ix_tx_date ON transactions(date);
+CREATE INDEX IF NOT EXISTS ix_tx_proj ON transactions(project_id);
+CREATE INDEX IF NOT EXISTS ix_tx_eq ON transactions(equipment_id);
+CREATE INDEX IF NOT EXISTS ix_wbs_proj ON wbs_items(project_id);
+CREATE INDEX IF NOT EXISTS ix_dr_date ON daily_reports(date);
+`);
+
+// Helpers
+export const all = (sql, ...p) => db.prepare(sql).all(...p).map(r => ({ ...r }));
+export const get = (sql, ...p) => { const r = db.prepare(sql).get(...p); return r ? { ...r } : null; };
+export const run = (sql, ...p) => db.prepare(sql).run(...p);
+export function tx(fn) {
+  db.exec('BEGIN');
+  try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }
+}
+
+// Default role permissions: r = read, w = read + write. Editable by admin in settings.
+export const MODULES = ['dashboard', 'projects', 'equipment', 'accounting', 'payroll', 'reports', 'notices', 'users', 'settings'];
+export const DEFAULT_ROLES = {
+  admin:      { dashboard: 'w', projects: 'w', equipment: 'w', accounting: 'w', payroll: 'w', reports: 'w', notices: 'w', users: 'w', settings: 'w' },
+  manager:    { dashboard: 'r', projects: 'w', equipment: 'r', accounting: 'r', reports: 'w', notices: 'w' },
+  accountant: { dashboard: 'r', projects: 'r', equipment: 'r', accounting: 'w', payroll: 'w', reports: 'r', notices: 'r' },
+  engineer:   { projects: 'r', reports: 'w', notices: 'r' },
+  fleet:      { dashboard: 'r', projects: 'r', equipment: 'w', notices: 'r' },
+  viewer:     { dashboard: 'r', projects: 'r', equipment: 'r', accounting: 'r', reports: 'r', notices: 'r' },
+};
+// Roles whose project access is limited to projects they are assigned to.
+export const SCOPED_ROLES = ['engineer'];
+
+export function getSetting(key, fallback = null) {
+  const r = get('SELECT value FROM settings WHERE key = ?', key);
+  if (!r) return fallback;
+  try { return JSON.parse(r.value); } catch { return r.value; }
+}
+export function setSetting(key, value) {
+  run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, JSON.stringify(value));
+}
+export const rolePerms = () => ({ ...DEFAULT_ROLES, ...(getSetting('roles') || {}) });
+
+// First run: create the admin account from env (or defaults shown in the README).
+if (!get('SELECT id FROM users LIMIT 1')) {
+  const email = process.env.ADMIN_EMAIL || 'admin@company.local';
+  const pass = process.env.ADMIN_PASSWORD || 'admin123';
+  run('INSERT INTO users(name,email,password_hash,role) VALUES(?,?,?,?)', 'مدير النظام', email, bcrypt.hashSync(pass, 10), 'admin');
+  if (!getSetting('company')) setSetting('company', { name: 'شركة المقاولات', currency: 'IQD', address: '', phone: '', email: '', footer: '', color: '#f26b1d' });
+  console.log(`\n  Admin account created: ${email} / ${pass}  (change the password after first login)\n`);
+}
+
+export function audit(userId, action, entity, entityId, detail) {
+  run('INSERT INTO audit_log(user_id,action,entity,entity_id,detail) VALUES(?,?,?,?,?)', userId ?? null, action, entity, entityId ?? null, detail ? String(detail).slice(0, 500) : null);
+}
