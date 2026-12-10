@@ -95,7 +95,7 @@ function overview(el, d) {
     ${k(t('current_profit'), short(T.profit), `${t('expected_profit')}: ${short(T.expected_profit)}`, sgn(T.profit))}
   </div>
   <div class="grid g2" style="margin-bottom:16px">
-    <div class="card"><h2>${t('phases')}</h2>${d.items.filter((x) => x.depth === 0).map((x) => `<div style="margin-bottom:12px"><div class="barl" style="color:var(--ink);font-size:14px"><span>${esc(x.code)} ${esc(x.name)}</span><span>${pct(x.actual)} / ${pct(x.planned)}</span></div>${bar(x.actual, x.planned)}</div>`).join('') || `<div class="empty">${t('nothing')}</div>`}</div>
+    <div class="card"><h2>${t('phases')}</h2>${d.items.filter((x) => x.depth === 0).map((x) => `<div style="margin-bottom:12px"><div class="barl" style="color:var(--ink);font-size:14px"><span>${esc(x.code)} ${esc(x.name)}</span><span>${t('actual')} ${pct(x.actual)} · ${t('planned')} ${pct(x.planned)}</span></div>${bar(x.actual, x.planned)}</div>`).join('') || `<div class="empty">${t('nothing')}</div>`}</div>
     <div class="card"><h2>${t('monthly_fin')}</h2><div class="chartbox sm"><canvas id="pc1"></canvas></div></div>
   </div>
   <div class="grid g3">
