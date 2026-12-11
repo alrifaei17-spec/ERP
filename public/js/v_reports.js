@@ -32,8 +32,8 @@ export async function reportList(el, { project_id }) {
   await load();
 }
 
-function reportForm(r, project_id, done) {
-  projectsList().then((projects) => {
+export function reportForm(r, project_id, done) {
+  return projectsList().catch((e) => { toast(e.message); throw e; }).then((projects) => {
     const act = projects.filter((p) => p.status !== 'completed');
     const fields = [
       { name: 'project_id', label: t('project'), type: 'select', required: true, options: act.map((p) => [p.id, p.name]), value: r?.project_id || project_id || (act.length === 1 ? act[0].id : '') },
@@ -53,7 +53,7 @@ function reportForm(r, project_id, done) {
         const body = { ...v }; delete body.photos;
         await api('/daily-reports/' + r.id, { method: 'PUT', body });
         if (form.elements.photos.files.length) { const pf = new FormData(); for (const file of form.elements.photos.files) pf.append('photos', file); await api(`/daily-reports/${r.id}/photos`, { method: 'POST', form: pf }); }
-      } else await api('/daily-reports', { method: 'POST', form: fd });
+      } else if ((await api('/daily-reports', { method: 'POST', form: fd }))?.queued) { toast(t('saved_offline')); return; }
       toast(t('saved')); done?.();
     } });
     const fi = $('.ov input[type=file]'); if (fi) fi.setAttribute('capture', 'environment');

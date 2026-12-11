@@ -2,15 +2,16 @@
 import { t, getLang, setLang } from './i18n.js';
 import { $, $$, esc, api, state, logout, icon, modal, toast, img, fdt, destroyCharts, can } from './core.js';
 import * as V from './views.js';
+import { flush, listOps, onQueueChange } from './offline.js';
 
 const NAV = [
   ['sec_main'], ['dashboard', 'dash', 'dashboard', 'dashboard'],
-  ['sec_ops'], ['projects', 'proj', 'projects', 'projects'], ['equipment', 'eq', 'equipment', 'equipment'], ['procurement', 'cart', 'procurement', 'procurement'], ['subcontractors', 'hat', 'subcontractors', 'subcontracts'], ['daily', 'daily', 'daily', 'reports'], ['consolidated', 'cons', 'consolidated', 'reports'], ['weekly_report', 'chart', 'weekly', 'reports'], ['notices', 'notice', 'notices', 'notices'], ['documents', 'folder', 'documents', 'projects'], ['attendance', 'clock', 'attendance', 'attendance'],
+  ['sec_ops'], ['site_app', 'phone', 'site', 'attendance'], ['projects', 'proj', 'projects', 'projects'], ['equipment', 'eq', 'equipment', 'equipment'], ['procurement', 'cart', 'procurement', 'procurement'], ['subcontractors', 'hat', 'subcontractors', 'subcontracts'], ['daily', 'daily', 'daily', 'reports'], ['consolidated', 'cons', 'consolidated', 'reports'], ['weekly_report', 'chart', 'weekly', 'reports'], ['notices', 'notice', 'notices', 'notices'], ['documents', 'folder', 'documents', 'projects'], ['attendance', 'clock', 'attendance', 'attendance'],
   ['sec_fin'], ['claims', 'cert', 'claims', 'contracts'], ['approvals', 'check', 'approvals', 'approvals'], ['accounting', 'money', 'accounting', 'accounting'], ['pnl', 'chart', 'pnl', 'accounting'], ['payroll', 'people', 'payroll', 'payroll'],
   ['sec_admin'], ['users', 'users', 'users', 'users'], ['settings', 'gear', 'settings', 'settings'],
 ];
 const ROUTES = {
-  dashboard: V.dashboard, projects: V.projects, equipment: V.equipment, daily: V.daily, consolidated: V.consolidated, weekly: V.weekly, notices: V.notices, attendance: V.attendance, claims: V.claims, approvals: V.approvals, procurement: V.procurement, documents: V.documents, subcontractors: V.subcontractors,
+  dashboard: V.dashboard, site: V.site, projects: V.projects, equipment: V.equipment, daily: V.daily, consolidated: V.consolidated, weekly: V.weekly, notices: V.notices, attendance: V.attendance, claims: V.claims, approvals: V.approvals, procurement: V.procurement, documents: V.documents, subcontractors: V.subcontractors,
   accounting: V.accounting, pnl: V.pnl, payroll: V.payroll, users: V.users, settings: V.settings,
 };
 
@@ -21,10 +22,13 @@ async function boot() {
     state.me.template = (await api('/settings')).template;
     if (state.me.lang && state.me.lang !== getLang() && !localStorage.getItem('lang')) setLang(state.me.lang);
   } catch { return; }
+  // Site staff on a phone start on the site page.
+  if (!location.hash && state.me.role === 'engineer' && matchMedia('(max-width: 760px)').matches) location.hash = 'site';
   shell();
   window.addEventListener('hashchange', route);
   route();
   setInterval(refreshUnread, 60000);
+  setupOffline();
 }
 
 async function loginView() {
@@ -64,14 +68,37 @@ function shell() {
     <div class="logo"><span class="mark">${c.logo ? `<img src="${img(c.logo)}" alt="">` : icon('proj')}</span><span>${esc(getLang() === 'en' && c.name_en ? c.name_en : c.name || t('app'))}</span></div>
     <nav class="nav">${nav.join('')}</nav><div class="foot">${esc(me.name)} · ${esc(t('r_' + me.role) === 'r_' + me.role ? me.role : t('r_' + me.role))}</div></aside>
     <div><div class="top"><button class="ib menu-btn" id="mb" aria-label="menu">${icon('menu')}</button><div class="title" id="tt"></div>
+    <button class="ib sync" id="syncb" style="display:none" title="${t('sync_waiting')}">${icon('cloud')}<span class="dot" id="syncn"></span></button>
     <button class="ib" id="langbtn" title="${t('lang_switch')}">${icon('globe')}</button>
     <button class="ib" id="bell" aria-label="${t('notifications')}">${icon('bell')}<span class="dot" id="unread" ${me.unread ? '' : 'hidden'}>${me.unread}</span></button>
     <button class="who" id="who"><span class="nm">${esc(me.name)}</span><span class="av">${esc(me.name.trim().slice(0, 1))}</span></button></div>
+    <div class="offbar" id="offbar" ${navigator.onLine ? 'hidden' : ''}>${t('offline_bar')}</div>
     <main class="content" id="main"></main></div></div><div id="print"></div>`;
+  $('#syncb').onclick = () => (location.hash = 'site');
+  listOps().then(syncBadge).catch(() => {});
   $('#mb').onclick = () => $('#side').classList.toggle('open');
   $('#langbtn').onclick = () => { setLang(getLang() === 'ar' ? 'en' : 'ar'); api('/me', { method: 'PUT', body: { lang: getLang() } }).catch(() => {}); shell(); route(); };
   $('#bell').onclick = drawer;
   $('#who').onclick = profile;
+}
+
+function syncBadge(ops) {
+  const b = $('#syncb'); if (!b) return;
+  const n = ops.length, failed = ops.some((o) => o.status === 'failed');
+  b.style.display = n ? '' : 'none'; $('#syncn').textContent = n; b.classList.toggle('bad', failed);
+}
+function setupOffline() {
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) navigator.serviceWorker.register('/sw.js').catch(() => {});
+  onQueueChange(syncBadge);
+  const net = () => {
+    const on = navigator.onLine, bar = $('#offbar'), pill = $('#net');
+    if (bar) bar.hidden = on;
+    if (pill) { pill.className = `net ${on ? 'on' : 'off'}`; pill.textContent = t(on ? 'online' : 'offline'); }
+    if (on) flush(state.token).then((r) => { if (r.sent) toast(`${t('synced')}: ${r.sent}`); });
+  };
+  window.addEventListener('online', net); window.addEventListener('offline', net);
+  setInterval(() => flush(state.token).then((r) => { if (r.sent) toast(`${t('synced')}: ${r.sent}`); }), 60000);
+  net();
 }
 
 async function refreshUnread() {

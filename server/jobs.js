@@ -85,6 +85,7 @@ export function runDailyChecks({ force = false } = {}) {
 
   // Housekeeping: forget keys older than a year.
   run("DELETE FROM job_log WHERE date < date('now','-365 days')");
+  run("DELETE FROM client_ops WHERE created_at < datetime('now','-60 days')");
   run("DELETE FROM progress_snapshots WHERE date < date('now','-400 days')");
   return out;
 }

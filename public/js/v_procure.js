@@ -69,7 +69,7 @@ export async function prForm(preset = {}) {
     { name: 'needed_by', label: t('needed_by'), type: 'date' }, { name: 'priority', label: t('priority'), type: 'select', blank: false, options: [['normal', t('normal')], ['high', t('high')], ['urgent', t('urgent')]] },
     { name: 'notes', label: t('notes'), type: 'textarea' }],
     html: `<div id="ple" style="margin-bottom:12px"></div>`,
-    onSubmit: async (v) => { const r = await api('/purchase-requests', { method: 'POST', body: { ...v, lines: getLines() } }); toast(t('pr_sent')); location.hash = 'procurement/pr/' + r.id; } });
+    onSubmit: async (v) => { const r = await api('/purchase-requests', { method: 'POST', body: { ...v, lines: getLines() } }); if (r.queued) return toast(t('saved_offline')); toast(t('pr_sent')); if (!preset.stay) location.hash = 'procurement/pr/' + r.id; } });
   getLines = linesEditor($('#ple', m.el), its, 'est_price');
 }
 

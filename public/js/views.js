@@ -10,3 +10,4 @@ export { procurement } from './v_procure.js';
 export { subcontractors } from './v_subs.js';
 export { documents } from './v_fleet.js';
 export { weekly } from './v_warn.js';
+export { site } from './v_site.js';

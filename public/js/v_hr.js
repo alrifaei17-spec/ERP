@@ -60,7 +60,7 @@ export async function myLeaveCard(el) {
     <p class="muted" style="margin:0 0 10px">${t('annual_balance')}: <b>${num(d.balance.remaining)}</b> ${t('days')} (${t('of_total')} ${num(d.balance.entitlement)})</p>
     ${table(d.leaves, [{ label: t('leave_type'), fmt: (r) => esc(t('lt_' + r.type)) }, { label: t('start'), k: 'start_date' }, { label: t('end'), k: 'end_date' }, { label: t('days'), cls: 'n', fmt: (r) => num(r.days) }, { label: t('status'), fmt: (r) => lchip(r.status) }], { empty: t('no_leaves') })}
     ${d.advances.length ? `<h3 style="margin:14px 0 6px">${t('my_advances')}</h3>${table(d.advances, [{ label: t('date'), k: 'date' }, { label: t('amount'), cls: 'n', fmt: (r) => money(r.amount) }, { label: t('remaining'), cls: 'n', fmt: (r) => money(r.remaining) }, { label: t('status'), fmt: (r) => lchip(r.status) }])}` : ''}</div>`;
-  $('#rl', el).onclick = () => modal({ title: t('request_leave'), fields: leaveFields(null), onSubmit: async (v) => { await api('/leaves', { method: 'POST', body: v }); toast(t('leave_sent')); myLeaveCard(el); } });
+  $('#rl', el).onclick = () => modal({ title: t('request_leave'), fields: leaveFields(null), onSubmit: async (v) => { const r = await api('/leaves', { method: 'POST', body: v }); if (r?.queued) return toast(t('saved_offline')); toast(t('leave_sent')); myLeaveCard(el); } });
 }
 
 // Leave section of the approvals page.

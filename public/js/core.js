@@ -1,4 +1,5 @@
 // Shared helpers: API client, formatting, modal forms, tables, print layout, icons.
+import { queueable, enqueue, uuid } from './offline.js';
 import { t, getLang } from './i18n.js';
 
 export const $ = (s, el = document) => el.querySelector(s);
@@ -11,13 +12,22 @@ export async function api(path, { method = 'GET', body, form } = {}) {
   const headers = { Authorization: `Bearer ${state.token}` };
   let payload;
   if (form) payload = form; else if (body !== undefined) { headers['Content-Type'] = 'application/json'; payload = JSON.stringify(body); }
-  const res = await fetch('/api' + path, { method, headers, body: payload });
+  // Site actions that may wait offline: saved on the phone and sent later (see offline.js).
+  const q = queueable(path, method), opId = q ? uuid() : null;
+  if (q) headers['X-Client-Op'] = opId;
+  if (q && !navigator.onLine) { await enqueue({ id: opId, path, method, body, form }); return { queued: true }; }
+  let res;
+  try { res = await fetch('/api' + path, { method, headers, body: payload }); }
+  catch (err) {
+    if (q) { await enqueue({ id: opId, path, method, body, form }); return { queued: true }; }
+    throw new Error(t('e_offline'));
+  }
   if (res.status === 401 && path !== '/auth/login') { logout(); throw new Error('unauthorized'); }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) { const e = new Error(data.error ? t('e_' + data.error) === 'e_' + data.error ? data.error : t('e_' + data.error) : res.statusText); e.data = data; throw e; }
   return data;
 }
-export function logout() { localStorage.removeItem('token'); state.token = null; location.hash = ''; location.reload(); }
+export function logout() { navigator.serviceWorker?.controller?.postMessage('clear-data'); localStorage.removeItem('token'); state.token = null; location.hash = ''; location.reload(); }
 export const img = (f) => `/uploads/${encodeURIComponent(f)}?token=${encodeURIComponent(state.token)}`;
 
 // ---- formatting ----
@@ -141,6 +151,8 @@ export function printDoc(title, bodyHtml, { subtitle = '' } = {}) {
 
 // ---- icons (inline SVG, stroke style) ----
 const P = {
+  box: 'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10', fuel: 'M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3 21h12M4 10h10M14 8h2l3 3v7a2 2 0 0 1-4 0v-3h-1',
+  cloud: 'M7 18a5 5 0 0 1-.6-9.96A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9z', phone: 'M8 2h8a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1M11 18h2',
   folder: 'M3 6h6l2 2h10v11H3zM3 10h18',
   cart: 'M3 4h2l2.4 11h11l2-8H6.2M9 20a1 1 0 1 0 0 .01M18 20a1 1 0 1 0 0 .01', hat: 'M3 18h18M5 18v-3a7 7 0 0 1 14 0v3M10 8V5h4v3M12 5v4',
   cert: 'M6 2h9l5 5v15H6zM14 2v6h6M9 13h8M9 17h5', check: 'M9 12l2 2 4-4M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20',

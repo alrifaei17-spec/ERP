@@ -1,5 +1,17 @@
 // Arabic / English strings. t('key') returns the current language's text.
 const D = {
+  site_app: ['واجهة الموقع', 'Site app'], hello: ['هلا', 'Hi'], online: ['متصل', 'Online'], offline: ['بدون إنترنت', 'Offline'],
+  offline_bar: ['ماكو إنترنت. التقارير والحضور والطلبات تنحفظ على الجهاز وتنرسل لما يرجع الاتصال.', 'No internet. Reports, attendance and requests are saved on this device and sent when the connection is back.'],
+  saved_offline: ['انحفظ على الجهاز، وراح ينرسل لما يرجع الإنترنت', 'Saved on this device; it will be sent when the internet is back'],
+  att_saved_offline: ['انحفظ التسجيل بوقته وموقعه على الجهاز، وراح ينرسل لما يرجع الإنترنت.', 'Saved with its time and location on this device; it will be sent when the internet is back.'],
+  att_waiting_sync: ['تسجيل بانتظار الإرسال', 'Waiting to be sent'], att_offline_nodata: ['افتح هذه الصفحة مرة وانت متصل حتى تشتغل بدون إنترنت.', 'Open this page once while online so it works offline.'],
+  att_offline_too_old: ['وقت التسجيل غير مقبول (أقدم من 72 ساعة أو بالمستقبل).', 'The recorded time is not accepted (older than 72 hours or in the future).'],
+  sync_waiting: ['بانتظار الإرسال', 'Waiting to send'], sync_now: ['أرسل الآن', 'Send now'], synced: ['انرسلت', 'Sent'], discard: ['إلغاء', 'Discard'],
+  sync_help: ['هذه انحفظت بدون إنترنت. تنرسل تلقائيًا بنفس الترتيب أول ما يرجع الاتصال. الأحمر رفضه النظام، تكدر تلغيه.', 'Saved while offline. They are sent automatically, in order, when the connection is back. Red ones were refused; you can discard them.'],
+  install_app: ['ثبّت التطبيق على الموبايل', 'Install the app on this phone'], install_hint: ['على الموبايل: من قائمة المتصفح اختار "إضافة إلى الشاشة الرئيسية" حتى ينفتح كتطبيق.', 'On a phone: use the browser menu, "Add to Home screen", to open it as an app.'],
+  tile_report_help: ['شغل اليوم والعمالة والصور', 'Work, manpower, photos'], tile_pr_help: ['مواد يحتاجها الموقع', 'Materials the site needs'], tile_issue_help: ['من مخزن الموقع', 'From the site store'],
+  tile_fuel_help: ['لتر وعداد الساعات', 'Litres and hour meter'], tile_leave_help: ['اعتيادية أو مرضية', 'Annual or sick'], tile_list_help: ['التقارير السابقة', 'Previous reports'],
+  e_offline: ['ماكو اتصال بالإنترنت', 'No internet connection'],
   weekly_report: ['التقرير الأسبوعي', 'Weekly report'], weekly: ['التقرير الأسبوعي', 'Weekly report'], send_now: ['أرسل الآن', 'Send now'], weekly_sent: ['انرسل التقرير إلى', 'Report sent to'],
   health: ['حالة المشروع', 'Project health'], h_ok: ['ضمن المسار', 'On track'], h_warn: ['تنبيه', 'Warning'], h_crit: ['إنذار', 'Critical'],
   health_ok_help: ['لا يوجد تأخير أو تجاوز كلفة يستحق التنبيه حسب الحدود المحددة بالإعدادات.', 'No delay or cost overrun above the limits set in the settings.'],

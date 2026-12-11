@@ -16,6 +16,14 @@ export const distance = (a, b, c, d) => {
   return 2 * R * Math.asin(Math.sqrt(x));
 };
 const siteGeo = () => getSetting('site_geo') || {};
+// Time sent by a phone that recorded the action offline: accepted up to 72 hours back, never in the future.
+const clientTime = (req) => {
+  const s = String(req.body.client_time || '');
+  if (!/^\d{4}-\d\d-\d\d \d\d:\d\d(:\d\d)?$/.test(s)) return null;
+  const at = new Date(s.replace(' ', 'T')).getTime(), now = Date.now();
+  if (!(at <= now + 5 * 60e3 && at >= now - 72 * 36e5)) fail(400, 'offline_too_old');
+  return s.length === 16 ? s + ':00' : s;
+};
 const nowLocal = () => { const d = new Date(); return `${todayStr()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`; };
 
 // The sites a user may check in at: the site on their employee record, or else the projects they work on.
@@ -103,9 +111,10 @@ r.post('/attendance/check-in', (req, res, next) => h(() => {
   const site = sites.find(s => s.type === req.body.site_type && s.ref === String(req.body.site_ref)) || (sites.length === 1 ? sites[0] : null);
   if (!site) fail(400, 'no_site');
   if (get('SELECT id FROM attendance WHERE user_id = ? AND check_out IS NULL', req.user.id)) fail(400, 'already_checked_in');
+  const ct = clientTime(req);
   const pos = checkPosition(req, site);
-  const id = Number(run('INSERT INTO attendance(user_id,employee_id,site_type,site_ref,site_name,date,check_in,in_lat,in_lng,in_dist,in_acc) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
-    req.user.id, employee?.id ?? null, site.type, site.ref, site.name, todayStr(), nowLocal(), pos.lat, pos.lng, pos.dist, pos.acc).lastInsertRowid);
+  const id = Number(run('INSERT INTO attendance(user_id,employee_id,site_type,site_ref,site_name,date,check_in,in_lat,in_lng,in_dist,in_acc,offline) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+    req.user.id, employee?.id ?? null, site.type, site.ref, site.name, ct ? ct.slice(0, 10) : todayStr(), ct || nowLocal(), pos.lat, pos.lng, pos.dist, pos.acc, ct ? 1 : 0).lastInsertRowid);
   return { id, dist: pos.dist, site: site.name };
 })(req, res, next));
 
@@ -117,8 +126,10 @@ r.post('/attendance/check-out', h((req) => {
     if (open.site_type === 'project') { const p = get('SELECT * FROM projects WHERE id = ?', open.site_ref); return { name: open.site_name, lat: p?.geo_lat, lng: p?.geo_lng, radius: p?.geo_radius }; }
     const g = siteGeo()[open.site_ref] || {}; return { name: open.site_name, ...g };
   })();
+  const ct = clientTime(req);
+  if (ct && ct < open.check_in) fail(400, 'offline_too_old');
   const pos = checkPosition(req, site);
-  run('UPDATE attendance SET check_out = ?, out_lat = ?, out_lng = ?, out_dist = ?, out_acc = ? WHERE id = ?', nowLocal(), pos.lat, pos.lng, pos.dist, pos.acc, open.id);
+  run('UPDATE attendance SET check_out = ?, out_lat = ?, out_lng = ?, out_dist = ?, out_acc = ?, offline = MAX(offline, ?) WHERE id = ?', ct || nowLocal(), pos.lat, pos.lng, pos.dist, pos.acc, ct ? 1 : 0, open.id);
   return { ok: true, dist: pos.dist };
 }));
 

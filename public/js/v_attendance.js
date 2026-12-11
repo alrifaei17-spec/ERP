@@ -20,11 +20,11 @@ export function attErr(e) {
   const d = e.data || {}, m = d.error || e.message;
   if (m === 'outside_site') return t('att_outside').replace('{d}', d.dist).replace('{r}', d.radius);
   if (m === 'low_accuracy') return t('att_low_acc').replace('{a}', Math.round(d.acc));
-  if (['site_not_set', 'already_checked_in', 'not_checked_in', 'no_site'].includes(m)) return t('att_' + m);
+  if (['site_not_set', 'already_checked_in', 'not_checked_in', 'no_site', 'offline_too_old'].includes(m)) return t('att_' + m);
   return m;
 }
 
-function locate() {
+export function locate() {
   return new Promise((res, rej) => {
     if (!window.isSecureContext) return rej(new Error(t('att_https')));
     if (!navigator.geolocation) return rej(new Error(t('att_no_gps')));
@@ -64,11 +64,13 @@ async function me(el) {
     const b = $('#go'), er = $('#ae'); er.hidden = true; b.disabled = true; const txt = b.innerHTML; b.textContent = t('att_locating');
     try {
       const pos = await locate();
-      if (open) await api('/attendance/check-out', { method: 'POST', body: pos });
+      let r;
+      if (open) r = await api('/attendance/check-out', { method: 'POST', body: pos });
       else {
         const [type, ref] = ($('#st')?.value || `${d.sites[0]?.type}|${d.sites[0]?.ref}`).split('|');
-        await api('/attendance/check-in', { method: 'POST', body: { ...pos, site_type: type, site_ref: ref } });
+        r = await api('/attendance/check-in', { method: 'POST', body: { ...pos, site_type: type, site_ref: ref } });
       }
+      if (r?.queued) { toast(t('saved_offline')); b.innerHTML = txt; er.textContent = t('att_saved_offline'); er.hidden = false; return; }
       toast(t(open ? 'att_out_ok' : 'att_in_ok')); me(el);
     } catch (e) { er.textContent = attErr(e); er.hidden = false; b.disabled = false; b.innerHTML = txt; }
   };

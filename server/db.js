@@ -115,6 +115,8 @@ CREATE INDEX IF NOT EXISTS ix_att_date ON attendance(date);
 CREATE TABLE IF NOT EXISTS attendance_rejects (
   id INTEGER PRIMARY KEY, user_id INTEGER, site_name TEXT, lat REAL, lng REAL, dist REAL, acc REAL, reason TEXT,
   created_at TEXT DEFAULT (datetime('now')))`);
+addCol('attendance', 'offline', 'INTEGER DEFAULT 0'); // recorded on the phone without internet, sent later
+
 // Contracts: progress claims (مستخلصات), their payments, change orders; expense approval requests.
 addCol('projects', 'retention_pct', 'REAL DEFAULT 5');
 addCol('projects', 'advance_pct', 'REAL DEFAULT 0');
@@ -194,6 +196,7 @@ CREATE TABLE IF NOT EXISTS documents (
   issue_date TEXT, expiry_date TEXT, file TEXT, original_name TEXT, notes TEXT, created_by INTEGER, created_at TEXT DEFAULT (datetime('now')));
 CREATE INDEX IF NOT EXISTS ix_docs_owner ON documents(owner_type, owner_id);
 CREATE TABLE IF NOT EXISTS job_log (key TEXT PRIMARY KEY, date TEXT);
+CREATE TABLE IF NOT EXISTS client_ops (id TEXT PRIMARY KEY, status INTEGER, body TEXT, created_at TEXT);
 CREATE TABLE IF NOT EXISTS progress_snapshots (project_id INTEGER, date TEXT, planned REAL, actual REAL, cost REAL, PRIMARY KEY (project_id, date))`);
 // HR: leave requests, salary advances and their payroll instalments.
 addCol('employees', 'annual_leave_days', 'REAL DEFAULT 30');
