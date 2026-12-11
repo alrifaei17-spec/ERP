@@ -42,7 +42,7 @@ r.use(authRequired);
 r.get('/me', h((req) => ({ template: getSetting('template', {}),
   ...req.user, roles: Object.keys(rolePerms()), modules: MODULES, emailEnabled: emailEnabled(), whatsappEnabled: whatsappEnabled(), lists: getLists(),
   company: getSetting('company', {}), unread: get('SELECT COUNT(*) n FROM notifications WHERE user_id = ? AND read = 0', req.user.id).n,
-  pending_approvals: has(req.user, 'approvals', 'w') ? get("SELECT (SELECT COUNT(*) FROM expense_requests WHERE status = 'pending') + (SELECT COUNT(*) FROM purchase_requests WHERE status = 'pending') n").n : 0, approval_threshold: Number(getSetting('approval', {})?.threshold) || 0,
+  pending_approvals: has(req.user, 'approvals', 'w') ? get("SELECT (SELECT COUNT(*) FROM expense_requests WHERE status = 'pending') + (SELECT COUNT(*) FROM purchase_requests WHERE status = 'pending') + (SELECT COUNT(*) FROM leaves WHERE status = 'pending') n").n : 0, approval_threshold: Number(getSetting('approval', {})?.threshold) || 0,
 })));
 r.put('/me', h((req) => {
   const d = pick(req.body, ['name', 'phone', 'lang']);

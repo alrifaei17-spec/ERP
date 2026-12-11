@@ -15,6 +15,7 @@ import { r as procurement } from './routes/procurement.js';
 import { r as subcontracts } from './routes/subcontracts.js';
 import { r as fleet, gpsPing } from './routes/fleet.js';
 import { r as documents } from './routes/documents.js';
+import { r as hr } from './routes/hr.js';
 import { startJobs } from './jobs.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -34,7 +35,7 @@ app.get('/api/health', (req, res) => res.json({ ok: true }));
 // GPS trackers post positions here with the key from settings (no user login).
 app.all('/api/gps/ping', express.urlencoded({ extended: false }), gpsPing);
 
-app.use('/api', core, projects, equipment, finance, reports, attendance, contracts, procurement, subcontracts, fleet, documents);
+app.use('/api', core, projects, equipment, finance, reports, attendance, contracts, procurement, subcontracts, fleet, documents, hr);
 app.use('/api', (req, res) => res.status(404).json({ error: 'not found' }));
 
 // Uploaded photos and logo: signed-in users only (token in header or ?token= for <img>).

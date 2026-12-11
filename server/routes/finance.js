@@ -4,6 +4,7 @@ import { all, get, run, tx, audit } from '../db.js';
 import { can, has, canSeeProject } from '../auth.js';
 import { pick, insertSql, updateSql, h, fail, isDate } from '../util.js';
 import { needsApproval, requestApproval } from './contracts.js';
+import { payrollDeductions, recordAdvanceDeductions, releaseAdvanceDeductions } from './hr.js';
 
 export const r = Router();
 const TF = ['kind', 'date', 'amount', 'category', 'description', 'party', 'reference', 'project_id', 'wbs_id', 'equipment_id'];
@@ -87,7 +88,7 @@ r.get('/pnl', can('accounting'), h((req) => {
 }));
 
 // ---- employees ----
-const EF = ['name', 'job_title', 'department', 'phone', 'email', 'base_salary', 'allowances', 'hire_date', 'status', 'project_id', 'work_location', 'national_id', 'notes', 'user_id'];
+const EF = ['name', 'job_title', 'department', 'phone', 'email', 'base_salary', 'allowances', 'hire_date', 'status', 'project_id', 'work_location', 'national_id', 'notes', 'user_id', 'annual_leave_days'];
 r.get('/employees', can('payroll'), h(() => all('SELECT e.*, p.name AS project_name FROM employees e LEFT JOIN projects p ON p.id = e.project_id ORDER BY e.name')));
 r.post('/employees', can('payroll', 'w'), h((req) => {
   const d = pick(req.body, EF);
@@ -111,10 +112,14 @@ r.post('/payroll', can('payroll', 'w'), h((req) => {
   const id = tx(() => {
     const id = Number(run('INSERT INTO payroll_runs(period,created_by) VALUES(?,?)', period, req.user.id).lastInsertRowid);
     let total = 0;
+    // Advance instalments and unpaid-leave days are deducted automatically.
     for (const e of all("SELECT * FROM employees WHERE status = 'active' ORDER BY name")) {
-      const net = (e.base_salary || 0) + (e.allowances || 0);
+      const dd = payrollDeductions(e, period), ded = dd.adv + dd.leave;
+      const net = (e.base_salary || 0) + (e.allowances || 0) - ded;
       total += net;
-      run('INSERT INTO payroll_lines(run_id,employee_id,employee_name,base,allowances,net) VALUES(?,?,?,?,?,?)', id, e.id, e.name, e.base_salary || 0, e.allowances || 0, net);
+      const lid = Number(run('INSERT INTO payroll_lines(run_id,employee_id,employee_name,base,allowances,deductions,adv_ded,leave_ded,leave_days,net) VALUES(?,?,?,?,?,?,?,?,?,?)',
+        id, e.id, e.name, e.base_salary || 0, e.allowances || 0, ded, dd.adv, dd.leave, dd.unpaidDays, net).lastInsertRowid);
+      recordAdvanceDeductions(id, lid, dd.advances);
     }
     run('UPDATE payroll_runs SET total = ? WHERE id = ?', total, id);
     return id;
@@ -158,6 +163,6 @@ r.post('/payroll/:id/post', can('payroll', 'w'), h((req) => {
 r.delete('/payroll/:id', can('payroll', 'w'), h((req) => {
   const pr = get('SELECT * FROM payroll_runs WHERE id = ?', req.params.id);
   if (pr?.status === 'posted') fail(400, 'reopen the run before deleting it');
-  run('DELETE FROM payroll_runs WHERE id = ?', req.params.id);
+  tx(() => { releaseAdvanceDeductions(req.params.id); run('DELETE FROM payroll_runs WHERE id = ?', req.params.id); });
   return { ok: true };
 }));

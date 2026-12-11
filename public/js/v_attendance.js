@@ -1,6 +1,7 @@
 // Geofenced attendance: check in/out from the phone, attendance records, and the work-site map editor.
 import { t, getLang } from './i18n.js';
 import { $, $$, esc, api, state, can, modal, toast, table, today, addDays, printDoc, icon, fdt } from './core.js';
+import { myLeaveCard } from './v_hr.js';
 
 const TABS = ['att_me', 'att_records', 'att_sites'];
 
@@ -52,11 +53,13 @@ async function me(el) {
     ${!d.sites.length ? `<p class="err">${t('att_no_site')}</p>` : ''}
     <button class="btn p att-btn ${open ? 'out' : ''}" id="go" ${!open && !ready.length ? 'disabled' : ''}>${icon(open ? 'x' : 'pin')} ${t(open ? 'check_out' : 'check_in')}</button>
     <p class="err" id="ae" hidden></p><p class="small muted">${t('att_hint')}</p></div>
+    <div id="mylv"></div>
     <div class="card p0"><h2 style="padding:14px 16px 0">${t('att_history')}</h2>${table(d.history, [
       { label: t('date'), k: 'date' }, { label: t('att_site'), k: 'site_name' }, { label: t('check_in'), fmt: (r) => hm(r.check_in) }, { label: t('check_out'), fmt: (r) => hm(r.check_out) },
       { label: t('hours'), fmt: (r) => hrs(r.check_out ? (new Date(r.check_out.replace(' ', 'T')) - new Date(r.check_in.replace(' ', 'T'))) / 36e5 : null) }])}</div>`;
   const tick = () => { const c = $('#clk'); if (!c) return clearInterval(iv); c.textContent = new Date().toLocaleTimeString(getLang() === 'ar' ? 'ar-IQ' : 'en-GB', { hour: '2-digit', minute: '2-digit' }); };
   const iv = setInterval(tick, 15000); tick();
+  myLeaveCard($('#mylv')).catch(() => {});
   $('#go').onclick = async () => {
     const b = $('#go'), er = $('#ae'); er.hidden = true; b.disabled = true; const txt = b.innerHTML; b.textContent = t('att_locating');
     try {

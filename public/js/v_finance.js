@@ -1,7 +1,8 @@
 // Accounting ledger, profit & loss, employees and payroll.
 import { t } from './i18n.js';
-import { $, $$, esc, api, money, short, pct, icon, chip, table, bindRows, modal, confirmDel, toast, can, today, projectsList, chart, C, monthNames, printDoc, sgn, state, usersList } from './core.js';
+import { $, $$, esc, api, money, short, pct, icon, chip, table, bindRows, modal, confirmDel, toast, can, today, projectsList, chart, C, monthNames, printDoc, sgn, state, usersList, num } from './core.js';
 import { ledger } from './ledger.js';
+import { leavesTab, advancesTab } from './v_hr.js';
 
 export async function accounting(main) {
   main.innerHTML = `<div class="ph"><div class="grow"><h1>${t('accounting')}</h1><p class="muted">${t('seg_projects')} · ${t('seg_equipment')} · ${t('seg_general')}</p></div></div><div id="lg"></div>`;
@@ -44,10 +45,12 @@ export async function payroll(main, [tab, rid]) {
   tab = tab || 'employees';
   const w = can('payroll', 'w');
   main.innerHTML = `<div class="ph"><div class="grow"><h1>${t('payroll')}</h1></div></div>
-    <div class="tabs"><button data-t="employees" class="${tab === 'employees' ? 'on' : ''}">${t('employees')}</button><button data-t="runs" class="${tab === 'runs' ? 'on' : ''}">${t('payroll_runs')}</button></div><div id="tb"></div>`;
+    <div class="tabs"><button data-t="employees" class="${tab === 'employees' ? 'on' : ''}">${t('employees')}</button><button data-t="runs" class="${tab === 'runs' ? 'on' : ''}">${t('payroll_runs')}</button><button data-t="leaves" class="${tab === 'leaves' ? 'on' : ''}">${t('leaves')}</button><button data-t="advances" class="${tab === 'advances' ? 'on' : ''}">${t('advances')}</button></div><div id="tb"></div>`;
   $$('.tabs button').forEach((b) => (b.onclick = () => (location.hash = 'payroll/' + b.dataset.t)));
   const el = $('#tb');
   if (tab === 'runs' && rid) return runView(el, Number(rid), w);
+  if (tab === 'leaves') return leavesTab(el);
+  if (tab === 'advances') return advancesTab(el);
   if (tab === 'runs') {
     const runs = await api('/payroll');
     el.innerHTML = `${w ? `<div style="margin-bottom:12px"><button class="btn p" id="nr">${icon('plus')} ${t('new_run')}</button></div>` : ''}<div class="card p0" id="rl"></div>
@@ -67,6 +70,7 @@ export async function payroll(main, [tab, rid]) {
     { name: 'phone', label: t('phone') }, { name: 'email', label: t('email'), type: 'email' }, { name: 'national_id', label: t('national_id') },
     { name: 'base_salary', label: t('base_salary'), type: 'number' }, { name: 'allowances', label: t('allowances'), type: 'number' }, { name: 'hire_date', label: t('hire_date'), type: 'date' },
     { name: 'site', label: t('site'), type: 'select', blank: false, options: [...(state.me.lists?.locations || []).map((l) => ['l:' + l, `${l}`]), ...projects.filter((p) => p.status !== 'completed').map((p) => ['p:' + p.id, `${t('project')}: ${p.name}`])] },
+    { name: 'annual_leave_days', label: t('annual_leave_days'), type: 'number' },
     { name: 'user_id', label: t('sys_account'), type: 'select', options: users.filter((u) => u.active).map((u) => [u.id, u.name]) },
     { name: 'status', label: t('status'), type: 'select', blank: false, options: [['active', t('emp_active')], ['inactive', t('inactive')]] }, { name: 'notes', label: t('notes'), type: 'textarea' }];
   const act = emps.filter((e) => e.status === 'active');
@@ -92,7 +96,7 @@ async function runView(el, id, w) {
     <button class="btn" id="pp">${icon('print')} ${t('print')}</button>
     ${w ? (r.status === 'posted' ? `<button class="btn" id="ro">${t('reopen')}</button>` : `<button class="btn p" id="po">${t('post')}</button><button class="btn d" id="dl">${t('del')}</button>`) : ''}</div>
     <div class="card p0"><div class="tw"><table><thead><tr><th>${t('name')}</th><th>${t('job_title')}</th><th class="n">${t('base_salary')}</th><th class="n">${t('allowances')}</th><th class="n">${t('overtime')}</th><th class="n">${t('deductions')}</th><th class="n">${t('net')}</th></tr></thead><tbody>
-    ${r.lines.map((l) => `<tr data-id="${l.id}"><td>${esc(l.employee_name)}</td><td>${esc(l.job_title || '')}</td>${['base', 'allowances', 'overtime', 'deductions'].map((k) => `<td class="n">${edit ? `<input type="number" min="0" step="any" data-k="${k}" value="${l[k] || 0}" style="width:120px">` : money(l[k])}</td>`).join('')}<td class="n"><b data-net>${money(l.net)}</b></td></tr>`).join('')}
+    ${r.lines.map((l) => `<tr data-id="${l.id}"><td>${esc(l.employee_name)}</td><td>${esc(l.job_title || '')}</td>${['base', 'allowances', 'overtime', 'deductions'].map((k) => `<td class="n">${edit ? `<input type="number" min="0" step="any" data-k="${k}" value="${l[k] || 0}" style="width:120px">` : money(l[k])}${k === 'deductions' && (l.adv_ded || l.leave_ded) ? `<div class="small muted">${[l.adv_ded ? `${t('advance')} ${money(l.adv_ded)}` : '', l.leave_ded ? `${t('unpaid_leave')} ${num(l.leave_days)} ${t('days')}` : ''].filter(Boolean).join(' · ')}</div>` : ''}</td>`).join('')}<td class="n"><b data-net>${money(l.net)}</b></td></tr>`).join('')}
     </tbody><tfoot><tr><td colspan="6">${t('total')}</td><td class="n" id="tot">${money(r.total)}</td></tr></tfoot></table></div></div>`;
   $$('tr[data-id] input', el).forEach((i) => (i.onchange = async () => {
     const tr = i.closest('tr'); const body = {}; $$('input', tr).forEach((x) => (body[x.dataset.k] = Number(x.value) || 0));

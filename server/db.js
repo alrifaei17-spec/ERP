@@ -194,6 +194,21 @@ CREATE TABLE IF NOT EXISTS documents (
   issue_date TEXT, expiry_date TEXT, file TEXT, original_name TEXT, notes TEXT, created_by INTEGER, created_at TEXT DEFAULT (datetime('now')));
 CREATE INDEX IF NOT EXISTS ix_docs_owner ON documents(owner_type, owner_id);
 CREATE TABLE IF NOT EXISTS job_log (key TEXT PRIMARY KEY, date TEXT)`);
+// HR: leave requests, salary advances and their payroll instalments.
+addCol('employees', 'annual_leave_days', 'REAL DEFAULT 30');
+addCol('payroll_lines', 'adv_ded', 'REAL DEFAULT 0');
+addCol('payroll_lines', 'leave_ded', 'REAL DEFAULT 0');
+addCol('payroll_lines', 'leave_days', 'REAL DEFAULT 0');
+db.exec(`CREATE TABLE IF NOT EXISTS leaves (
+  id INTEGER PRIMARY KEY, employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE, type TEXT DEFAULT 'annual', start_date TEXT NOT NULL,
+  end_date TEXT NOT NULL, days REAL, reason TEXT, status TEXT DEFAULT 'pending', requested_by INTEGER, decided_by INTEGER, decided_at TEXT, note TEXT,
+  created_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS advances (
+  id INTEGER PRIMARY KEY, employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE, date TEXT, amount REAL NOT NULL, installments INTEGER DEFAULT 1,
+  monthly_amount REAL, start_period TEXT, reason TEXT, status TEXT DEFAULT 'active', transaction_id INTEGER, created_by INTEGER, created_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS advance_deductions (
+  id INTEGER PRIMARY KEY, advance_id INTEGER NOT NULL REFERENCES advances(id) ON DELETE CASCADE, run_id INTEGER REFERENCES payroll_runs(id) ON DELETE CASCADE,
+  line_id INTEGER, amount REAL NOT NULL)`);
 db.exec(`CREATE TABLE IF NOT EXISTS project_files (
   id INTEGER PRIMARY KEY, project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE, filename TEXT NOT NULL,
   original_name TEXT, kind TEXT, uploaded_by INTEGER, created_at TEXT DEFAULT (datetime('now')))`);

@@ -1,5 +1,6 @@
 // Contracts: progress claims (مستخلصات) and payments, change orders, expense approvals.
 import { t } from './i18n.js';
+import { leaveApprovalsHtml, bindLeaveApprovals } from './v_hr.js';
 import { $, $$, esc, api, state, can, modal, toast, table, bindRows, today, money, short, pct, icon, confirmDel, printDoc, fdt, projectsList } from './core.js';
 
 const CS = { draft: 'yellow', submitted: 'orange', approved: 'blue', partial: 'blue', paid: 'green', rejected: 'red', pending: 'orange' };
@@ -183,9 +184,11 @@ export async function approvals(main) {
       : { label: t('status'), fmt: (x) => `${cchip(x.status)}<div class="small muted">${esc(x.decider || '')} ${fdt(x.decided_at)}${x.decision_note ? ' · ' + esc(x.decision_note) : ''}</div>` }];
   main.innerHTML = `<div class="card"><p class="muted" style="margin:0">${d.threshold ? t('approval_rule').replace('{n}', money(d.threshold)) : t('approval_off')}</p></div>
     <div class="card p0"><h2 style="padding:14px 16px 0">${t('pending_approvals')} <span class="chip orange">${d.pending.length}</span></h2>${table(d.pending, cols(true), { empty: t('no_pending') })}</div>
+    ${leaveApprovalsHtml(d.leaves)}
     ${d.prs?.length ? `<div class="card p0" id="prq"><h2 style="padding:14px 16px 0">${t('purchase_requests')} <span class="chip orange">${d.prs.length}</span></h2>${table(d.prs, [{ label: '#', fmt: (r) => `<b>PR-${r.number}</b>` }, { label: t('date'), k: 'date' },
       { label: t('requester'), fmt: (r) => `<b>${esc(r.requester || '')}</b>` }, { label: t('site'), k: 'site_name' }, { label: t('description'), fmt: (r) => esc((r.summary || '').slice(0, 120)) }, { label: t('est_total'), cls: 'n', fmt: (r) => money(r.est_total) }], { onRow: true })}</div>` : ''}
     <div class="card p0"><h2 style="padding:14px 16px 0">${t('decided')}</h2>${table(d.done, cols(false))}</div>`;
+  bindLeaveApprovals(main, () => approvals(main));
   if (d.prs?.length) bindRows($('#prq'), d.prs, (r) => (location.hash = 'procurement/pr/' + r.id));
   const decide = async (id, decision, note) => { await api('/approvals/' + id, { method: 'POST', body: { decision, note } }); toast(t('saved')); state.me.pending_approvals = Math.max(0, (state.me.pending_approvals || 1) - 1); approvals(main); };
   $$('[data-ok]', main).forEach((b) => (b.onclick = () => decide(b.dataset.ok, 'approve')));

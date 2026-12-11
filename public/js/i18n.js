@@ -1,5 +1,17 @@
 // Arabic / English strings. t('key') returns the current language's text.
 const D = {
+  leaves: ['الإجازات', 'Leave'], advances: ['السلف', 'Advances'], employee: ['الموظف', 'Employee'], leave_type: ['نوع الإجازة', 'Leave type'], reason: ['السبب', 'Reason'],
+  lt_annual: ['اعتيادية', 'Annual'], lt_sick: ['مرضية', 'Sick'], lt_unpaid: ['بدون راتب', 'Unpaid'], lt_other: ['أخرى', 'Other'],
+  lv_pending: ['بانتظار الموافقة', 'Pending'], lv_approved: ['موافق عليها', 'Approved'], lv_rejected: ['مرفوضة', 'Rejected'], lv_active: ['جارية', 'Active'], lv_settled: ['مسددة', 'Settled'],
+  new_leave: ['إجازة جديدة', 'New leave'], no_leaves: ['ما اكو إجازات', 'No leave records'], approve_now: ['موافق عليها مباشرة', 'Approve now'],
+  unpaid_help: ['الإجازة بدون راتب تنخصم تلقائيًا من راتب الشهر (الراتب الأساسي ÷ 30 لكل يوم).', 'Unpaid leave is deducted automatically from that month’s salary (base ÷ 30 per day).'],
+  adv_outstanding: ['السلف غير المسددة', 'Outstanding'], new_advance: ['سلفة جديدة', 'New advance'], installments: ['الأقساط', 'Instalments'], installments_n: ['عدد الأقساط (أشهر)', 'Number of monthly instalments'],
+  start_period: ['يبدأ الخصم من شهر', 'Deduct from month'], repaid: ['المسدد', 'Repaid'], no_advances: ['ما اكو سلف', 'No advances'],
+  advance_help: ['السلفة تنصرف كمصروف بالحسابات، وقسطها الشهري ينخصم تلقائيًا من الراتب لما تسوي مسير رواتب الشهر.', 'The advance is paid out from the ledger and its monthly instalment is deducted automatically when you create the month’s payroll.'],
+  my_leaves: ['إجازاتي', 'My leave'], request_leave: ['طلب إجازة', 'Request leave'], annual_balance: ['رصيد الإجازات الاعتيادية', 'Annual leave balance'], my_advances: ['سلفي', 'My advances'],
+  leave_sent: ['انرسل طلب الإجازة للموافقة', 'Leave request sent'], leave_requests: ['طلبات الإجازة', 'Leave requests'], annual_leave_days: ['رصيد الإجازات السنوي (يوم)', 'Annual leave days'],
+  advance: ['سلفة', 'Advance'], unpaid_leave: ['إجازة بدون راتب', 'Unpaid leave'],
+  e_leave_overlap: ['اكو إجازة ثانية بنفس الفترة', 'Overlaps another leave'], e_no_employee_record: ['حسابك مو مربوط بسجل موظف', 'Your account is not linked to an employee record'], e_advance_has_deductions: ['السلفة انخصم منها أقساط', 'Instalments were already deducted'],
   co_manage: ['إجراءات', 'Actions'],
   fuel: ['الوقود', 'Fuel'], documents: ['الوثائق', 'Documents'], fleet_map: ['خريطة الآليات', 'Fleet map'], fuel_report: ['تقرير الوقود', 'Fuel report'],
   liters_total: ['مجموع اللترات', 'Total litres'], fuel_cost: ['كلفة الوقود', 'Fuel cost'], fuel_baseline: ['المعدل الطبيعي', 'Normal rate'], l_per_h: ['لتر/ساعة', 'L/h'],
