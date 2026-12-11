@@ -1,6 +1,7 @@
 // Users, roles & permissions matrix, activity log, company settings and report template.
 import { t } from './i18n.js';
 import { $, $$, esc, api, icon, chip, table, bindRows, modal, toast, can, state, projectsList, usersList, img, fdt, printDoc, money } from './core.js';
+import { editList } from './v_equipment.js';
 
 const roleName = (r) => (t('r_' + r) === 'r_' + r ? r : t('r_' + r));
 
@@ -24,7 +25,7 @@ export async function users(main, [tab]) {
   ];
   el.innerHTML = `${w ? `<div style="margin-bottom:12px"><button class="btn p" id="nu">${icon('plus')} ${t('new_user')}</button></div>` : ''}<div class="card p0" id="ul"></div>`;
   $('#ul').innerHTML = table(list, [{ label: t('name'), fmt: (u) => `<span style="display:flex;gap:8px;align-items:center"><span class="av">${esc(u.name.slice(0, 1))}</span><b>${esc(u.name)}</b></span>` }, { label: t('email'), k: 'email' }, { label: t('role'), fmt: (u) => `<span class="chip blue">${esc(roleName(u.role))}</span>` },
-    { label: t('assigned_projects'), fmt: (u) => esc((u.project_ids || []).map((id) => projects.find((p) => p.id === id)?.name).filter(Boolean).join('، ')) }, { label: t('status'), fmt: (u) => (u.active ? chip('active') : `<span class="chip red">${t('inactive')}</span>`) }], { onRow: w });
+    { label: t('assigned_projects'), fmt: (u) => esc((u.project_ids || []).map((id) => projects.find((p) => p.id === id)?.name).filter(Boolean).join('، ')) }, { label: t('status'), fmt: (u) => (u.active ? `<span class="chip green">${t('emp_active')}</span>` : `<span class="chip red">${t('inactive')}</span>`) }], { onRow: w });
   if (w) {
     bindRows($('#ul'), list, (u) => modal({ title: u.name, fields: fields(false), values: u, onSubmit: async (v) => { if (!v.password) delete v.password; await api('/users/' + u.id, { method: 'PUT', body: v }); toast(t('saved')); users(main, ['list']); } }));
     $('#nu').onclick = () => modal({ title: t('new_user'), fields: fields(true), values: { role: 'engineer', lang: 'ar' }, onSubmit: async (v) => { await api('/users', { method: 'POST', body: v }); toast(t('saved')); users(main, ['list']); } });
@@ -49,7 +50,7 @@ async function roles(el) {
 
 export async function settings(main) {
   const s = await api('/settings');
-  const c = s.company || {}, tp = s.template || {};
+  const c = s.company || {}, tp = s.template || {}, sm = s.smtp || {}, wa = s.whatsapp || {};
   main.innerHTML = `<div class="ph"><div class="grow"><h1>${t('settings')}</h1></div></div>
   <div class="grid g2">
     <form class="card" id="cf"><h2>${t('company')}</h2><div class="fg">
@@ -67,11 +68,35 @@ export async function settings(main) {
         <label class="f">${t('signatures')} 1<input name="signature_1" value="${esc(tp.signature_1)}"></label><label class="f">${t('signatures')} 2<input name="signature_2" value="${esc(tp.signature_2)}"></label><label class="f">${t('signatures')} 3<input name="signature_3" value="${esc(tp.signature_3)}"></label>
         <label class="f" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" name="show_logo" ${tp.show_logo !== false ? 'checked' : ''}> ${t('show_logo')}</label></div>
         <div style="display:flex;gap:8px;margin-top:14px"><button class="btn p">${t('save')}</button><button type="button" class="btn" id="pv">${t('preview')}</button></div></form>
-      <div class="card"><h2>${t('email_status')}</h2><p class="${state.me.emailEnabled ? 'pos' : 'muted'}">${state.me.emailEnabled ? t('email_on') : t('email_off')}</p></div>
-    </div></div>`;
+      <div class="card"><h2>${t('lists')}</h2>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn" id="l1">${t('manage_cats')} (${(s.lists?.equipment_categories || []).length})</button><button type="button" class="btn" id="l2">${t('company_locations')} (${(s.lists?.locations || []).length})</button></div>
+        <p class="small muted">${t('locations_help')}</p></div>
+    </div></div>
+  <h2 style="margin-top:22px">${t('notif_channels')}</h2>
+  <div class="grid g2">
+    <form class="card" id="smf"><h2>${t('email_status')} ${state.me.emailEnabled ? `<span class="chip green">${t('connected')}</span>` : `<span class="chip">${t('not_connected')}</span>`}</h2>
+      <p class="small muted">${t('smtp_help')}</p><div class="fg">
+      <label class="f">SMTP host<input name="host" value="${esc(sm.host)}" placeholder="smtp.gmail.com"></label><label class="f">Port<input name="port" type="number" value="${esc(sm.port || 465)}"></label>
+      <label class="f">${t('email')} (user)<input name="user" value="${esc(sm.user)}"></label><label class="f">${t('password')}<input name="pass" type="password" value="${esc(sm.pass)}" autocomplete="new-password"></label>
+      <label class="f">${t('sender')}<input name="from" value="${esc(sm.from)}" placeholder="Company <info@company.com>"></label>
+      <label class="f" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" name="secure" ${sm.secure === false || sm.secure === 'false' ? '' : 'checked'}> SSL/TLS</label></div>
+      <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn p">${t('save')}</button><input id="te" type="email" placeholder="${t('test_to')}" style="width:220px"><button type="button" class="btn" id="tb1">${t('send_test')}</button></div></form>
+    <form class="card" id="waf"><h2>WhatsApp ${state.me.whatsappEnabled ? `<span class="chip green">${t('connected')}</span>` : `<span class="chip">${t('not_connected')}</span>`}</h2>
+      <p class="small muted">${t('wa_help')}</p><div class="fg">
+      <label class="f full">Access token<input name="token" type="password" value="${esc(wa.token)}" autocomplete="new-password"></label>
+      <label class="f">Phone number ID<input name="phone_number_id" value="${esc(wa.phone_number_id)}"></label><label class="f">API version<input name="api_version" value="${esc(wa.api_version || 'v23.0')}"></label>
+      <label class="f">${t('wa_template')}<input name="template_name" value="${esc(wa.template_name)}" placeholder="company_notice"></label><label class="f">${t('wa_lang')}<input name="template_lang" value="${esc(wa.template_lang || 'ar')}"></label></div>
+      <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="btn p">${t('save')}</button><input id="tp" placeholder="07xxxxxxxxx" style="width:180px"><button type="button" class="btn" id="tb2">${t('send_test')}</button></div></form>
+  </div>`;
   const reloadMe = async () => { state.me = { ...state.me, ...(await api('/me')) }; state.me.template = (await api('/settings')).template; };
   $('#cf').onsubmit = async (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); await api('/settings', { method: 'PUT', body: { company: f } }); await reloadMe(); toast(t('saved')); };
   $('#tf').onsubmit = async (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); f.show_logo = !!e.target.show_logo.checked; await api('/settings', { method: 'PUT', body: { template: f } }); await reloadMe(); toast(t('saved')); };
   $('#lg').onchange = async (e) => { const fd = new FormData(); fd.append('file', e.target.files[0]); await api('/settings/logo', { method: 'POST', form: fd }); await reloadMe(); toast(t('saved')); settings(main); };
+  $('#l1').onclick = () => editList('equipment_categories', t('manage_cats'), () => settings(main));
+  $('#l2').onclick = () => editList('locations', t('company_locations'), () => settings(main));
+  $('#smf').onsubmit = async (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); f.secure = !!e.target.secure.checked; await api('/settings', { method: 'PUT', body: { smtp: f } }); await reloadMe(); toast(t('saved')); settings(main); };
+  $('#waf').onsubmit = async (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); await api('/settings', { method: 'PUT', body: { whatsapp: f } }); await reloadMe(); toast(t('saved')); settings(main); };
+  $('#tb1').onclick = async () => { try { await api('/settings/test-email', { method: 'POST', body: { to: $('#te').value || undefined } }); toast(t('test_sent')); } catch (x) { toast(x.message); } };
+  $('#tb2').onclick = async () => { try { await api('/settings/test-whatsapp', { method: 'POST', body: { phone: $('#tp').value || undefined } }); toast(t('test_sent')); } catch (x) { toast(x.message); } };
   $('#pv').onclick = () => printDoc(t('report_tpl'), `<table><thead><tr><th>#</th><th>${t('description')}</th><th>${t('amount')}</th></tr></thead><tbody><tr><td>1</td><td>…</td><td>${money(1250000)}</td></tr><tr><td>2</td><td>…</td><td>${money(980000)}</td></tr></tbody></table>`);
 }

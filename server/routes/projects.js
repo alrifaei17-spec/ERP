@@ -2,9 +2,20 @@
 import { Router } from 'express';
 import { all, get, run, tx, audit } from '../db.js';
 import { can, canSeeProject } from '../auth.js';
-import { projectCalc } from '../calc.js';
+import { projectCalc, todayStr } from '../calc.js';
 import { notify, usersWithRole } from '../notify.js';
 import { pick, insertSql, updateSql, h, fail, isDate } from '../util.js';
+import multer from 'multer';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { UPLOAD_DIR } from '../db.js';
+import { parseExcel, parseWord } from '../scopeparse.js';
+
+const docUpload = multer({
+  storage: multer.diskStorage({ destination: UPLOAD_DIR, filename: (req, f, cb) => cb(null, crypto.randomBytes(10).toString('hex') + path.extname(f.originalname).toLowerCase().slice(0, 6)) }),
+  limits: { fileSize: 25 * 1024 * 1024 },
+  fileFilter: (req, f, cb) => cb(null, /\.(xlsx|docx|pdf|doc|xls|csv|txt|png|jpe?g|dwg)$/i.test(f.originalname)),
+});
 
 export const r = Router();
 const PF = ['code', 'name', 'type', 'client', 'location', 'manager_id', 'contract_value', 'start_date', 'end_date', 'status', 'scope', 'description'];
@@ -175,6 +186,79 @@ r.post('/projects/:id/log', can('projects'), h((req) => {
   if (!req.body.text) fail(400, 'text required');
   logP(req.params.id, req.user.id, String(req.body.text));
   return { ok: true };
+}));
+
+// ---- project files + scope import (Excel / Word) ----
+r.get('/projects/:id/files', can('projects'), h((req) => {
+  mustSee(req, req.params.id);
+  return all('SELECT f.*, u.name AS user_name FROM project_files f LEFT JOIN users u ON u.id = f.uploaded_by WHERE project_id = ? ORDER BY f.id DESC', req.params.id);
+}));
+r.delete('/project-files/:id', can('projects', 'w'), h((req) => { run('DELETE FROM project_files WHERE id = ?', req.params.id); return { ok: true }; }));
+
+r.post('/projects/:id/scope-file', can('projects', 'w'), docUpload.single('file'), h(async (req) => {
+  mustSee(req, req.params.id);
+  if (!req.file) fail(400, 'unsupported file type');
+  const name = Buffer.from(req.file.originalname, 'latin1').toString('utf8');
+  const ext = path.extname(name).toLowerCase();
+  const fid = Number(run('INSERT INTO project_files(project_id,filename,original_name,kind,uploaded_by) VALUES(?,?,?,?,?)', req.params.id, req.file.filename, name, 'scope', req.user.id).lastInsertRowid);
+  logP(req.params.id, req.user.id, `رفع ملف نطاق العمل: ${name}`);
+  let parsed = { items: [], text: '' };
+  try {
+    if (ext === '.xlsx') parsed = await parseExcel(req.file.path);
+    else if (ext === '.docx') parsed = await parseWord(req.file.path);
+  } catch (e) { console.error('scope parse', e); fail(400, 'could not read the file: ' + e.message); }
+  return { file_id: fid, name, parsable: ['.xlsx', '.docx'].includes(ext), ...parsed };
+}));
+
+// Create many WBS items at once from a reviewed list [{name, level, budget, weight, days}].
+r.post('/projects/:id/wbs-bulk', can('projects', 'w'), h((req) => {
+  mustSee(req, req.params.id);
+  const pid = Number(req.params.id);
+  const p = get('SELECT * FROM projects WHERE id = ?', pid);
+  const items = (req.body.items || []).filter(i => i && String(i.name || '').trim()).slice(0, 1000);
+  if (!items.length) fail(400, 'no items');
+  const start = isDate(p.start_date) ? p.start_date : todayStr();
+  const end = isDate(p.end_date) && p.end_date > start ? p.end_date : addDays(start, 365);
+  const span = Math.max(1, Math.round((new Date(end) - new Date(start)) / 864e5));
+  const leafIdx = items.map((it, i) => (!items[i + 1] || Number(items[i + 1].level) <= Number(it.level)) ? i : -1).filter(i => i >= 0);
+  const hasDays = items.some(i => Number(i.days) > 0);
+  const totalDays = hasDays ? items.reduce((a, i, k) => a + (leafIdx.includes(k) ? Number(i.days) || 0 : 0), 0) : 0;
+  tx(() => {
+    if (req.body.mode === 'replace') run('DELETE FROM wbs_items WHERE project_id = ?', pid);
+    const stack = []; let sort = (get('SELECT MAX(sort) m FROM wbs_items WHERE project_id = ?', pid).m ?? 0) + 1;
+    let cursor = 0, li = 0; const ids = [];
+    // Weights from budgets are stored as a percentage of the whole budget (readable numbers, same proportions).
+    const budgetTotal = leafIdx.reduce((a, k) => a + (Number(items[k].budget) || 0), 0);
+    const pctOf = (b) => Math.max(0.01, Math.round((Number(b) || 0) / budgetTotal * 10000) / 100);
+    items.forEach((it, i) => {
+      const lv = Math.max(1, Number(it.level) || 1);
+      while (stack.length >= lv) stack.pop();
+      const parent = stack.length ? stack[stack.length - 1] : null;
+      const leaf = leafIdx.includes(i);
+      let s0 = 0, e0 = span;
+      if (leaf) {
+        // Leaves are laid out one after another across the project period (or by their own durations).
+        const len = hasDays && totalDays ? Math.max(1, Math.round(span * (Number(it.days) || 1) / totalDays)) : Math.max(1, Math.round(span / leafIdx.length));
+        s0 = Math.min(cursor, span - 1); e0 = Math.min(span, s0 + len); cursor = e0; li++;
+      }
+      const id = Number(run('INSERT INTO wbs_items(project_id,parent_id,name,weight,budget,start_date,end_date,sort) VALUES(?,?,?,?,?,?,?,?)',
+        pid, parent, String(it.name).trim().slice(0, 300), Number(it.weight) > 0 ? Number(it.weight) : (leaf && Number(it.budget) > 0 && budgetTotal ? pctOf(it.budget) : 1),
+        leaf ? Number(it.budget) || 0 : 0, addDays(start, s0), addDays(start, e0), sort++).lastInsertRowid);
+      stack.push(id); ids.push(id);
+    });
+    // Parents weigh as much as the budget under them, so progress rolls up by value.
+    if (items.some(i => Number(i.budget) > 0)) items.forEach((it, i) => {
+      if (leafIdx.includes(i) || Number(it.weight) > 0) return;
+      let sum = 0; for (let j = i + 1; j < items.length && Number(items[j].level) > Number(it.level); j++) if (leafIdx.includes(j)) sum += Number(items[j].budget) || 0;
+      if (sum > 0) run('UPDATE wbs_items SET weight = ? WHERE id = ?', pctOf(sum), ids[i]);
+    });
+    if (req.body.scope_text) {
+      const old = p.scope || '';
+      run('UPDATE projects SET scope = ? WHERE id = ?', req.body.scope_mode === 'append' && old ? old + '\n\n' + req.body.scope_text : req.body.scope_text, pid);
+    }
+    logP(pid, req.user.id, `استيراد تجزئة العمل من ملف (${items.length} بند)`);
+  });
+  return { ok: true, count: items.length };
 }));
 
 export { usersWithRole };

@@ -63,7 +63,7 @@ export function fieldHtml(f, v) {
   else if (f.type === 'multiselect') input = `<select name="${f.name}" multiple size="${Math.min(6, (f.options || []).length || 1)}" ${a}>${(f.options || []).map(([k, l]) => `<option value="${esc(k)}"${(val || []).map(String).includes(String(k)) ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   else if (f.type === 'textarea') input = `<textarea name="${f.name}"${req} ${a}>${esc(val)}</textarea>`;
   else if (f.type === 'checkbox') return `<label class="f ${f.full ? 'full' : ''}" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" name="${f.name}"${val ? ' checked' : ''}> ${esc(f.label)}</label>`;
-  else if (f.type === 'file') input = `<input type="file" name="${f.name}" accept="image/*" ${f.multiple ? 'multiple' : ''} ${a}>`;
+  else if (f.type === 'file') input = `<input type="file" name="${f.name}" ${/accept=/.test(a) ? '' : 'accept="image/*"'} ${f.multiple ? 'multiple' : ''} ${a}>`;
   else input = `<input type="${f.type || 'text'}" name="${f.name}" value="${esc(val)}"${req}${f.type === 'number' ? ' step="any"' : ''} ${a}>`;
   return `<label class="f ${f.full || f.type === 'textarea' ? 'full' : ''}">${esc(f.label)}${f.required ? ' *' : ''}${input}${f.help ? `<span class="small muted">${esc(f.help)}</span>` : ''}</label>`;
 }

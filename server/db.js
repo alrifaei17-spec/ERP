@@ -90,6 +90,22 @@ CREATE INDEX IF NOT EXISTS ix_wbs_proj ON wbs_items(project_id);
 CREATE INDEX IF NOT EXISTS ix_dr_date ON daily_reports(date);
 `);
 
+// Migrations: add columns introduced after the first release (safe to run every start).
+const addCol = (table, col, def) => {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name);
+  if (!cols.includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+};
+addCol('maintenance', 'downtime_unit', "TEXT DEFAULT 'days'");
+addCol('equipment', 'assignment', "TEXT DEFAULT 'yard'"); // project | site | external
+addCol('equipment', 'assigned_party', 'TEXT');
+addCol('equipment_moves', 'to_type', 'TEXT');
+addCol('equipment_moves', 'to_party', 'TEXT');
+addCol('employees', 'work_location', 'TEXT');
+addCol('notices', 'channels', 'TEXT');
+db.exec(`CREATE TABLE IF NOT EXISTS project_files (
+  id INTEGER PRIMARY KEY, project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE, filename TEXT NOT NULL,
+  original_name TEXT, kind TEXT, uploaded_by INTEGER, created_at TEXT DEFAULT (datetime('now')))`);
+
 // Helpers
 export const all = (sql, ...p) => db.prepare(sql).all(...p).map(r => ({ ...r }));
 export const get = (sql, ...p) => { const r = db.prepare(sql).get(...p); return r ? { ...r } : null; };
@@ -134,3 +150,10 @@ if (!get('SELECT id FROM users LIMIT 1')) {
 export function audit(userId, action, entity, entityId, detail) {
   run('INSERT INTO audit_log(user_id,action,entity,entity_id,detail) VALUES(?,?,?,?,?)', userId ?? null, action, entity, entityId ?? null, detail ? String(detail).slice(0, 500) : null);
 }
+
+// Editable lists (equipment categories, company locations). Admins change them in Settings.
+export const DEFAULT_LISTS = {
+  equipment_categories: ['رافعة برجية', 'كرين متحرك', 'شفل', 'حفارة', 'قلاب', 'حادلة', 'كريدر', 'خباطة كونكريت', 'مضخة كونكريت', 'مولدة', 'رافعة شوكية', 'لفت', 'رافعة أشخاص', 'تريلة', 'سيارة'],
+  locations: ['مقر الشركة', 'ساحة الآليات', 'المخزن'],
+};
+export const getLists = () => ({ ...DEFAULT_LISTS, ...(getSetting('lists') || {}) });

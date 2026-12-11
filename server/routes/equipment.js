@@ -6,9 +6,16 @@ import { todayStr } from '../calc.js';
 import { pick, insertSql, updateSql, h, fail } from '../util.js';
 
 export const r = Router();
-const EF = ['code', 'name', 'category', 'make', 'model', 'year', 'plate', 'serial', 'status', 'ownership', 'current_project_id', 'current_location', 'operator', 'purchase_date', 'purchase_cost', 'daily_rate', 'meter_hours', 'next_service_date', 'next_service_hours', 'notes'];
-const MF = ['date', 'type', 'description', 'parts', 'cost', 'meter_hours', 'performed_by', 'downtime_days', 'next_date'];
+const EF = ['code', 'name', 'category', 'make', 'model', 'year', 'plate', 'serial', 'status', 'ownership', 'current_project_id', 'current_location', 'operator', 'purchase_date', 'purchase_cost', 'daily_rate', 'meter_hours', 'next_service_date', 'next_service_hours', 'notes', 'assignment', 'assigned_party'];
+const MF = ['date', 'type', 'description', 'parts', 'cost', 'meter_hours', 'performed_by', 'downtime_days', 'downtime_unit', 'next_date'];
 
+// Where a machine works: a project, one of the company's own locations, or an external party (rented / lent out).
+function normAssign(d) {
+  if (d.assignment === undefined && d.current_project_id === undefined) return;
+  if (d.assignment === 'project' || (d.assignment === undefined && d.current_project_id)) { d.assignment = 'project'; d.assigned_party = null; }
+  else { d.current_project_id = null; if (d.assignment !== 'external') d.assigned_party = null; d.assignment = d.assignment || 'site'; }
+}
+const placeText = (e, pname) => e.assignment === 'external' ? [e.assigned_party, e.current_location].filter(Boolean).join(' - ') : [pname, e.current_location].filter(Boolean).join(' - ');
 const money = (eid, from, to) => get(`SELECT
     COALESCE(SUM(CASE WHEN kind='income' THEN amount END),0) income,
     COALESCE(SUM(CASE WHEN kind='expense' THEN amount END),0) expense,
@@ -35,10 +42,11 @@ r.get('/equipment', can('equipment'), h((req) => {
 r.post('/equipment', can('equipment', 'w'), h((req) => {
   const d = pick(req.body, EF);
   if (!d.code || !d.name) fail(400, 'code and name required');
+  normAssign(d);
   const [s, p] = insertSql('equipment', d);
   const id = Number(run(s, ...p).lastInsertRowid);
-  if (d.current_project_id || d.current_location)
-    run('INSERT INTO equipment_moves(equipment_id,from_text,to_project_id,to_location,date,note,user_id) VALUES(?,?,?,?,?,?,?)', id, '—', d.current_project_id ?? null, d.current_location ?? null, todayStr(), 'التسجيل الأول', req.user.id);
+  if (d.current_project_id || d.current_location || d.assigned_party)
+    run('INSERT INTO equipment_moves(equipment_id,from_text,to_project_id,to_location,to_type,to_party,date,note,user_id) VALUES(?,?,?,?,?,?,?,?,?)', id, '—', d.current_project_id ?? null, d.current_location ?? null, d.assignment, d.assigned_party ?? null, todayStr(), 'التسجيل الأول', req.user.id);
   audit(req.user.id, 'create', 'equipment', id, d.code);
   return { id };
 }));
@@ -59,12 +67,14 @@ r.put('/equipment/:id', can('equipment', 'w'), h((req) => {
   const old = get('SELECT * FROM equipment WHERE id = ?', req.params.id);
   if (!old) fail(404, 'not found');
   const d = pick(req.body, EF);
-  // A location change made through the edit form is logged as a move too.
-  if ((d.current_project_id !== undefined && Number(d.current_project_id || 0) !== Number(old.current_project_id || 0)) ||
-      (d.current_location !== undefined && (d.current_location || '') !== (old.current_location || ''))) {
+  normAssign(d);
+  // A change of place made through the edit or move form is logged as a move.
+  const nx = { ...old, ...d };
+  if (Number(nx.current_project_id || 0) !== Number(old.current_project_id || 0) || (nx.current_location || '') !== (old.current_location || '') ||
+      (nx.assignment || '') !== (old.assignment || '') || (nx.assigned_party || '') !== (old.assigned_party || '')) {
     const fromP = old.current_project_id ? get('SELECT name FROM projects WHERE id = ?', old.current_project_id)?.name : null;
-    run('INSERT INTO equipment_moves(equipment_id,from_text,to_project_id,to_location,date,note,user_id) VALUES(?,?,?,?,?,?,?)',
-      old.id, [fromP, old.current_location].filter(Boolean).join(' - ') || '—', d.current_project_id ?? old.current_project_id, d.current_location ?? old.current_location, req.body.move_date || todayStr(), req.body.move_note || null, req.user.id);
+    run('INSERT INTO equipment_moves(equipment_id,from_text,to_project_id,to_location,to_type,to_party,date,note,user_id) VALUES(?,?,?,?,?,?,?,?,?)',
+      old.id, placeText(old, fromP) || '—', nx.current_project_id || null, nx.current_location || null, nx.assignment || null, nx.assigned_party || null, req.body.move_date || todayStr(), req.body.move_note || null, req.user.id);
   }
   if (Object.keys(d).length) { const [s, p] = updateSql('equipment', d, old.id); run(s, ...p); }
   audit(req.user.id, 'update', 'equipment', old.id);
@@ -100,6 +110,23 @@ r.post('/equipment/:id/maintenance', can('equipment', 'w'), h((req) => {
   });
   return { id };
 }));
+r.put('/maintenance/:id', can('equipment', 'w'), h((req) => {
+  const m = get('SELECT m.*, e.code, e.current_project_id FROM maintenance m JOIN equipment e ON e.id = m.equipment_id WHERE m.id = ?', req.params.id);
+  if (!m) fail(404, 'not found');
+  const d = pick(req.body, MF);
+  const nx = { ...m, ...d };
+  tx(() => {
+    const cost = Number(nx.cost) || 0;
+    if (m.transaction_id && cost > 0) run('UPDATE transactions SET date = ?, amount = ?, description = ? WHERE id = ?', nx.date, cost, `${m.code} - ${nx.description || nx.type || ''}`, m.transaction_id);
+    else if (m.transaction_id && !cost) { run('DELETE FROM transactions WHERE id = ?', m.transaction_id); d.transaction_id = null; }
+    else if (!m.transaction_id && cost > 0) d.transaction_id = Number(run(`INSERT INTO transactions(kind,date,amount,category,description,equipment_id,project_id,source,created_by) VALUES('expense',?,?,?,?,?,?,'maintenance',?)`,
+      nx.date, cost, 'صيانة', `${m.code} - ${nx.description || nx.type || ''}`, m.equipment_id, m.current_project_id, req.user.id).lastInsertRowid);
+    if (Object.keys(d).length) { const [s2, p2] = updateSql('maintenance', d, m.id); run(s2, ...p2); }
+    if (d.next_date) run('UPDATE equipment SET next_service_date = ? WHERE id = ?', d.next_date, m.equipment_id);
+  });
+  audit(req.user.id, 'update', 'maintenance', m.id);
+  return { ok: true };
+}));
 r.delete('/maintenance/:id', can('equipment', 'w'), h((req) => {
   const m = get('SELECT * FROM maintenance WHERE id = ?', req.params.id);
   if (!m) fail(404, 'not found');
@@ -112,7 +139,7 @@ r.get('/equipment-report', can('equipment'), h((req) => {
   const { from, to } = req.query;
   const rows = all('SELECT e.*, p.name AS project_name FROM equipment e LEFT JOIN projects p ON p.id = e.current_project_id ORDER BY e.code').map(e => {
     const x = enrich(e, from, to);
-    x.maint_count = get('SELECT COUNT(*) n, COALESCE(SUM(downtime_days),0) d FROM maintenance WHERE equipment_id = ? AND date >= ? AND date <= ?', e.id, from || '0000', to || '9999');
+    x.maint_count = get("SELECT COUNT(*) n, COALESCE(SUM(CASE WHEN downtime_unit = 'hours' THEN downtime_days / 24.0 ELSE downtime_days END),0) d FROM maintenance WHERE equipment_id = ? AND date >= ? AND date <= ?", e.id, from || '0000', to || '9999');
     return x;
   });
   const byStatus = {}; const byCat = {};

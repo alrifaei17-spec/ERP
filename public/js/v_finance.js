@@ -1,6 +1,6 @@
 // Accounting ledger, profit & loss, employees and payroll.
 import { t } from './i18n.js';
-import { $, $$, esc, api, money, short, pct, icon, chip, table, bindRows, modal, confirmDel, toast, can, today, projectsList, chart, C, monthNames, printDoc, sgn } from './core.js';
+import { $, $$, esc, api, money, short, pct, icon, chip, table, bindRows, modal, confirmDel, toast, can, today, projectsList, chart, C, monthNames, printDoc, sgn, state } from './core.js';
 import { ledger } from './ledger.js';
 
 export async function accounting(main) {
@@ -65,19 +65,21 @@ export async function payroll(main, [tab, rid]) {
     { name: 'name', label: t('name'), required: true }, { name: 'job_title', label: t('job_title') }, { name: 'department', label: t('department') },
     { name: 'phone', label: t('phone') }, { name: 'email', label: t('email'), type: 'email' }, { name: 'national_id', label: t('national_id') },
     { name: 'base_salary', label: t('base_salary'), type: 'number' }, { name: 'allowances', label: t('allowances'), type: 'number' }, { name: 'hire_date', label: t('hire_date'), type: 'date' },
-    { name: 'project_id', label: t('site'), type: 'select', options: projects.map((p) => [p.id, p.name]) },
-    { name: 'status', label: t('status'), type: 'select', blank: false, options: [['active', t('active')], ['inactive', t('inactive')]] }, { name: 'notes', label: t('notes'), type: 'textarea' }];
+    { name: 'site', label: t('site'), type: 'select', blank: false, options: [...(state.me.lists?.locations || []).map((l) => ['l:' + l, `${l}`]), ...projects.filter((p) => p.status !== 'completed').map((p) => ['p:' + p.id, `${t('project')}: ${p.name}`])] },
+    { name: 'status', label: t('status'), type: 'select', blank: false, options: [['active', t('emp_active')], ['inactive', t('inactive')]] }, { name: 'notes', label: t('notes'), type: 'textarea' }];
   const act = emps.filter((e) => e.status === 'active');
+  const enc = (e) => ({ ...e, site: e.project_id ? 'p:' + e.project_id : 'l:' + (e.work_location || state.me.lists?.locations?.[0] || '') });
+  const dec = (v) => { const s2 = v.site || ''; delete v.site; if (s2.startsWith('p:')) { v.project_id = Number(s2.slice(2)); v.work_location = null; } else { v.project_id = null; v.work_location = s2.slice(2) || null; } return v; };
   el.innerHTML = `<div class="filters"><input type="search" id="q" placeholder="${t('search')}"><span class="chip blue">${t('staff_count')}: ${act.length}</span><span class="chip">${t('monthly_payroll')}: ${money(act.reduce((a, e) => a + (e.base_salary || 0) + (e.allowances || 0), 0))}</span>
     ${w ? `<button class="btn p" id="ne" style="margin-inline-start:auto">${icon('plus')} ${t('new_employee')}</button>` : ''}</div><div class="card p0" id="et"></div>`;
   const draw = (q = '') => {
-    const rows = emps.filter((e) => !q || `${e.name} ${e.job_title} ${e.department}`.includes(q));
-    $('#et').innerHTML = table(rows, [{ label: t('name'), fmt: (e) => `<b>${esc(e.name)}</b>` }, { label: t('job_title'), k: 'job_title' }, { label: t('department'), k: 'department' }, { label: t('site'), k: 'project_name' }, { label: t('phone'), k: 'phone' },
-      { label: t('base_salary'), cls: 'n', fmt: (e) => money(e.base_salary) }, { label: t('allowances'), cls: 'n', fmt: (e) => money(e.allowances) }, { label: t('status'), fmt: (e) => chip(e.status === 'active' ? 'active' : 'inactive') }], { onRow: w });
-    if (w) bindRows($('#et'), rows, (e) => modal({ title: e.name, fields, values: e, onSubmit: async (v) => { await api('/employees/' + e.id, { method: 'PUT', body: v }); toast(t('saved')); payroll(main, ['employees']); } }));
+    const rows = emps.filter((e) => !q || `${e.name} ${e.job_title} ${e.department} ${e.project_name || ''} ${e.work_location || ''}`.includes(q));
+    $('#et').innerHTML = table(rows, [{ label: t('name'), fmt: (e) => `<b>${esc(e.name)}</b>` }, { label: t('job_title'), k: 'job_title' }, { label: t('department'), k: 'department' }, { label: t('site'), fmt: (e) => esc(e.project_name || e.work_location || '') }, { label: t('phone'), k: 'phone' },
+      { label: t('base_salary'), cls: 'n', fmt: (e) => money(e.base_salary) }, { label: t('allowances'), cls: 'n', fmt: (e) => money(e.allowances) }, { label: t('status'), fmt: (e) => e.status === 'active' ? `<span class="chip green">${t('emp_active')}</span>` : `<span class="chip red">${t('inactive')}</span>` }], { onRow: w });
+    if (w) bindRows($('#et'), rows, (e) => modal({ title: e.name, fields, values: enc(e), onSubmit: async (v) => { await api('/employees/' + e.id, { method: 'PUT', body: dec(v) }); toast(t('saved')); payroll(main, ['employees']); } }));
   };
   $('#q').oninput = (e) => draw(e.target.value);
-  if ($('#ne')) $('#ne').onclick = () => modal({ title: t('new_employee'), fields, values: { status: 'active' }, onSubmit: async (v) => { await api('/employees', { method: 'POST', body: v }); toast(t('saved')); payroll(main, ['employees']); } });
+  if ($('#ne')) $('#ne').onclick = () => modal({ title: t('new_employee'), fields, values: { status: 'active', site: 'l:' + (state.me.lists?.locations?.[0] || '') }, onSubmit: async (v) => { await api('/employees', { method: 'POST', body: dec(v) }); toast(t('saved')); payroll(main, ['employees']); } });
   draw();
 }
 

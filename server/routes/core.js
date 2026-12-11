@@ -4,9 +4,9 @@ import bcrypt from 'bcryptjs';
 import multer from 'multer';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { all, get, run, getSetting, setSetting, rolePerms, MODULES, DEFAULT_ROLES, audit, UPLOAD_DIR } from '../db.js';
+import { all, get, run, getSetting, setSetting, rolePerms, MODULES, DEFAULT_ROLES, audit, UPLOAD_DIR, getLists } from '../db.js';
 import { sign, authRequired, can, has, canSeeProject } from '../auth.js';
-import { notify, emailEnabled, projectMembers } from '../notify.js';
+import { notify, emailEnabled, whatsappEnabled, projectMembers, sendMail, sendWhatsApp, normPhone } from '../notify.js';
 import { pick, insertSql, updateSql, h, fail } from '../util.js';
 
 export const r = Router();
@@ -40,7 +40,7 @@ r.post('/auth/login', h((req, res) => {
 r.use(authRequired);
 
 r.get('/me', h((req) => ({ template: getSetting('template', {}),
-  ...req.user, roles: Object.keys(rolePerms()), modules: MODULES, emailEnabled: emailEnabled(),
+  ...req.user, roles: Object.keys(rolePerms()), modules: MODULES, emailEnabled: emailEnabled(), whatsappEnabled: whatsappEnabled(), lists: getLists(),
   company: getSetting('company', {}), unread: get('SELECT COUNT(*) n FROM notifications WHERE user_id = ? AND read = 0', req.user.id).n,
 })));
 r.put('/me', h((req) => {
@@ -107,12 +107,38 @@ r.put('/roles', can('settings', 'w'), h((req) => {
 }));
 
 // ---- settings (company profile + report template) ----
-r.get('/settings', h(() => ({ company: getSetting('company', {}), template: getSetting('template', {}) })));
+const MASK = '••••••••';
+const masked = (o, keys) => { const c = { ...(o || {}) }; for (const k of keys) if (c[k]) c[k] = MASK; return c; };
+r.get('/settings', h((req) => {
+  const out = { company: getSetting('company', {}), template: getSetting('template', {}), lists: getLists() };
+  if (has(req.user, 'settings', 'w')) { out.smtp = masked(getSetting('smtp'), ['pass']); out.whatsapp = masked(getSetting('whatsapp'), ['token']); }
+  return out;
+}));
 r.put('/settings', can('settings', 'w'), h((req) => {
   if (req.body.company) setSetting('company', { ...getSetting('company', {}), ...pick(req.body.company, ['name', 'name_en', 'currency', 'address', 'phone', 'email', 'footer', 'color', 'logo']) });
   if (req.body.template) setSetting('template', pick(req.body.template, ['header_note', 'footer_note', 'show_logo', 'signature_1', 'signature_2', 'signature_3', 'paper']));
+  if (req.body.lists) {
+    const L = {};
+    for (const k of ['equipment_categories', 'locations']) if (Array.isArray(req.body.lists[k])) L[k] = [...new Set(req.body.lists[k].map(x => String(x).trim()).filter(Boolean))].slice(0, 300);
+    setSetting('lists', { ...(getSetting('lists') || {}), ...L });
+  }
+  const keepSecret = (key, fields, secret) => {
+    const v = pick(req.body[key], fields), old = getSetting(key) || {};
+    if (!v[secret] || v[secret] === MASK) v[secret] = old[secret];
+    setSetting(key, v);
+  };
+  if (req.body.smtp) keepSecret('smtp', ['host', 'port', 'secure', 'user', 'pass', 'from'], 'pass');
+  if (req.body.whatsapp) keepSecret('whatsapp', ['token', 'phone_number_id', 'template_name', 'template_lang', 'api_version'], 'token');
   audit(req.user.id, 'update', 'settings');
   return { ok: true };
+}));
+r.post('/settings/test-email', can('settings', 'w'), h(async (req) => {
+  const r2 = await sendMail(req.body.to || req.user.email, 'رسالة تجربة / Test message', 'Email from the company system works.');
+  if (!r2.ok) fail(400, r2.error); return { ok: true };
+}));
+r.post('/settings/test-whatsapp', can('settings', 'w'), h(async (req) => {
+  const r2 = await sendWhatsApp(req.body.phone || req.user.phone, 'رسالة تجربة', 'الواتساب مربوط بنظام الشركة.');
+  if (!r2.ok) fail(400, r2.error); return { ok: true };
 }));
 r.post('/settings/logo', can('settings', 'w'), upload.single('file'), h((req) => {
   if (!req.file) fail(400, 'image required');
@@ -134,11 +160,19 @@ r.post('/notices', can('notices', 'w'), h((req) => {
   const d = pick(req.body, ['title', 'body', 'project_id', 'priority']);
   if (!d.title) fail(400, 'title required');
   d.created_by = req.user.id;
+  const ch = { email: req.body.send_email !== false && req.body.send_email !== 0, whatsapp: !!req.body.send_whatsapp };
+  d.channels = [ch.email && 'email', ch.whatsapp && 'whatsapp'].filter(Boolean).join(',');
   const [s, p] = insertSql('notices', d);
   const id = Number(run(s, ...p).lastInsertRowid);
   const targets = d.project_id ? [...projectMembers(d.project_id), get('SELECT manager_id FROM projects WHERE id = ?', d.project_id)?.manager_id]
     : all('SELECT id FROM users WHERE active = 1').map(x => x.id);
-  notify(targets.filter(x => x !== req.user.id), `📢 ${d.title}`, d.body || '', 'notices');
+  notify(targets.filter(x => x !== req.user.id), d.title, d.body || '', 'notices', ch);
+  // Staff without system accounts (site workers) also get WhatsApp notices, from their employee record.
+  if (ch.whatsapp && req.body.include_employees) {
+    const userPhones = new Set(all('SELECT phone FROM users WHERE phone IS NOT NULL').map(u => normPhone(u.phone)));
+    const emps = d.project_id ? all("SELECT phone FROM employees WHERE status = 'active' AND project_id = ?", d.project_id) : all("SELECT phone FROM employees WHERE status = 'active'");
+    for (const e of emps) { const ph = normPhone(e.phone); if (ph && !userPhones.has(ph)) { userPhones.add(ph); sendWhatsApp(ph, d.title, d.body || ''); } }
+  }
   return { id };
 }));
 r.delete('/notices/:id', can('notices', 'w'), h((req) => { run('DELETE FROM notices WHERE id = ?', req.params.id); return { ok: true }; }));

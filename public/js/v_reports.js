@@ -118,14 +118,17 @@ export async function notices(main) {
   const w = can('notices', 'w');
   main.innerHTML = `<div class="ph"><div class="grow"><h1>${t('notices')}</h1><p class="muted">${t('notice_help')}</p></div>${w ? `<button class="btn p" id="nn">${icon('plus')} ${t('new_notice')}</button>` : ''}</div>
     <div style="display:flex;flex-direction:column;gap:10px">${list.map((n) => `<div class="card" style="border-inline-start:4px solid ${n.priority === 'urgent' ? 'var(--bad)' : n.priority === 'high' ? 'var(--acc)' : 'var(--pri)'}">
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><h3 style="margin:0;margin-inline-end:auto">${esc(n.title)}</h3>${chip(n.priority)}<span class="chip blue">${esc(n.project_name || t('all_staff'))}</span>${w ? `<button class="btn sm d" data-d="${n.id}">${t('del')}</button>` : ''}</div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><h3 style="margin:0;margin-inline-end:auto">${esc(n.title)}</h3>${chip(n.priority)}<span class="chip blue">${esc(n.project_name || t('all_staff'))}</span>${(n.channels || '').split(',').filter(Boolean).map((c) => `<span class="chip green">${c === 'email' ? t('email') : 'WhatsApp'}</span>`).join('')}${w ? `<button class="btn sm d" data-d="${n.id}">${t('del')}</button>` : ''}</div>
       <p style="white-space:pre-wrap;margin:8px 0">${esc(n.body || '')}</p><div class="small muted">${esc(n.author || '')} · ${fdt(n.created_at)}</div></div>`).join('') || `<div class="card empty">${t('nothing')}</div>`}</div>`;
   $$('[data-d]').forEach((b) => (b.onclick = () => confirmDel(async () => { await api('/notices/' + b.dataset.d, { method: 'DELETE' }); notices(main); })));
   if ($('#nn')) $('#nn').onclick = async () => {
     const projects = await projectsList();
     modal({ title: t('new_notice'), fields: [{ name: 'title', label: t('title'), required: true, full: true }, { name: 'body', label: t('body'), type: 'textarea' },
       { name: 'project_id', label: t('project'), type: 'select', blank: t('all_staff'), options: projects.map((p) => [p.id, p.name]) },
-      { name: 'priority', label: t('priority'), type: 'select', blank: false, options: ['normal', 'high', 'urgent'].map((x) => [x, t(x)]) }],
+      { name: 'priority', label: t('priority'), type: 'select', blank: false, options: ['normal', 'high', 'urgent'].map((x) => [x, t(x)]) },
+      { name: 'send_email', label: `${t('send_by_email')}${state.me.emailEnabled ? '' : ' (' + t('not_connected') + ')'}`, type: 'checkbox', value: state.me.emailEnabled ? 1 : 0, full: true },
+      { name: 'send_whatsapp', label: `${t('send_by_whatsapp')}${state.me.whatsappEnabled ? '' : ' (' + t('not_connected') + ')'}`, type: 'checkbox', value: state.me.whatsappEnabled ? 1 : 0, full: true },
+      { name: 'include_employees', label: t('include_employees'), type: 'checkbox', full: true }],
     onSubmit: async (v) => { await api('/notices', { method: 'POST', body: v }); toast(t('saved')); notices(main); } });
   };
 }

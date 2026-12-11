@@ -1,6 +1,6 @@
 // Projects: list, create, and the project file (overview, scope, WBS, Gantt, finance, reports, log, team).
 import { t, getLang } from './i18n.js';
-import { $, $$, esc, api, money, short, pct, icon, chip, table, bindRows, modal, confirmDel, toast, can, state, today, addDays, usersList, projectsList, progressCell, bar, chart, C, monthNames, printDoc, STATUS_P, fdt, sgn } from './core.js';
+import { $, $$, esc, api, money, short, pct, icon, chip, table, bindRows, modal, confirmDel, toast, can, state, today, addDays, usersList, projectsList, progressCell, bar, chart, C, monthNames, printDoc, STATUS_P, fdt, sgn, img, num } from './core.js';
 import { ledger } from './ledger.js';
 import { setTitle } from './app.js';
 import { reportList } from './v_reports.js';
@@ -45,10 +45,15 @@ export async function projects(main, [id, tab]) {
   $('#ft').onchange = (e) => { f.type = e.target.value; draw(); };
   if ($('#np')) $('#np').onclick = async () => {
     const users = await usersList();
-    const fields = [...projectFields(users), { name: 'template', label: t('template'), type: 'select', blank: false, options: [['building', t('tpl_building')], ['road', t('tpl_road')], ['supply', t('tpl_supply')], ['', t('tpl_none')]] }];
+    const fields = [...projectFields(users), { name: 'template', label: t('template'), type: 'select', blank: false, options: [['building', t('tpl_building')], ['road', t('tpl_road')], ['supply', t('tpl_supply')], ['', t('tpl_none')]] },
+      { name: 'scope_file', label: t('upload_scope'), type: 'file', full: true, attrs: 'accept=".xlsx,.docx,.pdf,.doc,.xls"', help: t('scope_new_help') }];
     modal({ title: t('new_project'), fields, values: { start_date: today(), end_date: addDays(today(), 365), status: 'planning', type: 'contracting', manager_id: state.me.id }, onSubmit: async (v) => {
       if (v.start_date && v.end_date && v.end_date < v.start_date) throw new Error(`${t('end')} < ${t('start')}`);
-      const r = await api('/projects', { method: 'POST', body: v }); state.projects = null; location.hash = `projects/${r.id}/wbs`;
+      const file = v.scope_file?.[0]; delete v.scope_file;
+      if (file) v.template = '';
+      const r = await api('/projects', { method: 'POST', body: v }); state.projects = null;
+      location.hash = `projects/${r.id}/${file ? 'scope' : 'wbs'}`;
+      if (file) setTimeout(() => importScope(r.id, file), 400);
     } });
   };
   draw();
@@ -62,7 +67,7 @@ async function projectFile(main, id, tab) {
   setTitle(p.name);
   const tabs = TABS.filter((x) => (x !== 'finance' || can('accounting') || w) && (x !== 'daily' || can('reports')));
   main.innerHTML = `<div class="ph"><div class="grow"><a href="#projects" class="small">${t('projects')}</a> / <span class="small muted">${esc(p.code || '')}</span>
-    <h1>${esc(p.name)}</h1><p class="muted">${chip(p.status)} ${esc(t(p.type))} · ${esc([p.client, p.location, p.manager_name && `${t('manager')}: ${p.manager_name}`].filter(Boolean).join(' · '))} · <span class="nowrap">${esc(p.start_date || '')} ← ${esc(p.end_date || '')}</span></p></div>
+    <h1>${esc(p.name)}</h1><p class="muted">${chip(p.status)} ${esc(t(p.type))} · ${esc([p.client, p.location, p.manager_name && `${t('manager')}: ${p.manager_name}`].filter(Boolean).join(' · '))} · <span class="nowrap" dir="ltr">${esc(p.start_date || '')} → ${esc(p.end_date || '')}</span></p></div>
     <button class="btn" id="prt">${icon('print')} ${t('project_report')}</button>
     ${w ? `<button class="btn" id="ed">${t('edit')}</button><button class="btn d" id="dl">${t('del')}</button>` : ''}</div>
     <div class="tabs">${tabs.map((x) => `<button data-t="${x}" class="${x === tab ? 'on' : ''}">${t(x === 'daily' ? 'daily' : x)}</button>`).join('')}</div><div id="tb"></div>`;
@@ -107,11 +112,57 @@ function overview(el, d) {
   chart($('#pc2'), { type: 'doughnut', data: { labels: d.by_category.map((x) => x.category || '—'), datasets: [{ data: d.by_category.map((x) => x.total), backgroundColor: C.pal, borderWidth: 0 }] }, options: { cutout: '60%' } });
 }
 
-function scope(el, d, reload) {
+async function scope(el, d, reload) {
   const w = can('projects', 'w');
-  el.innerHTML = `<div class="card"><label class="f">${t('scope')}<textarea id="sc" style="min-height:320px" ${w ? '' : 'readonly'} placeholder="${t('scope_ph')}">${esc(d.project.scope || '')}</textarea></label>
-    ${w ? `<div style="margin-top:12px"><button class="btn p" id="ss">${t('save')}</button></div>` : ''}</div>`;
-  if (w) $('#ss').onclick = async () => { await api('/projects/' + d.project.id, { method: 'PUT', body: { scope: $('#sc').value } }); toast(t('saved')); };
+  const files = await api(`/projects/${d.project.id}/files`);
+  if (!el.isConnected) return;
+  el.innerHTML = `<div class="grid g32"><div class="card"><label class="f">${t('scope')}<textarea id="sc" style="min-height:360px" ${w ? '' : 'readonly'} placeholder="${t('scope_ph')}">${esc(d.project.scope || '')}</textarea></label>
+    ${w ? `<div style="margin-top:12px"><button class="btn p" id="ss">${t('save')}</button></div>` : ''}</div>
+    <div class="card"><h2>${t('scope_files')}</h2><p class="muted small">${t('scope_upload_help')}</p>
+      ${w ? `<label class="btn o" style="width:100%">${icon('plus')} ${t('upload_scope')}<input type="file" id="sf" accept=".xlsx,.docx,.pdf,.doc,.xls" hidden></label>
+      <a class="btn" style="width:100%;margin-top:8px" href="/templates/scope-template.xlsx" download>${t('scope_template')}</a>` : ''}
+      <div style="margin-top:14px">${files.map((f) => `<div class="al" style="margin-bottom:6px"><span>${icon('daily')}</span><span style="flex:1"><a href="${img(f.filename)}" download="${esc(f.original_name || f.filename)}">${esc(f.original_name || f.filename)}</a><br><span class="small muted">${esc(f.user_name || '')} · ${fdt(f.created_at)}</span></span>${w ? `<button class="btn sm d" data-fd="${f.id}">${t('del')}</button>` : ''}</div>`).join('') || `<p class="muted">${t('nothing')}</p>`}</div></div></div>`;
+  if (!w) return;
+  $('#ss').onclick = async () => { await api('/projects/' + d.project.id, { method: 'PUT', body: { scope: $('#sc').value } }); toast(t('saved')); };
+  $('#sf').onchange = async (e) => { const f = e.target.files[0]; if (f) await importScope(d.project.id, f, reload); };
+  $$('[data-fd]', el).forEach((b) => (b.onclick = () => confirmDel(async () => { await api('/project-files/' + b.dataset.fd, { method: 'DELETE' }); reload(); })));
+}
+
+const ARROW_IN = 'M19 12H5M12 5l-7 7 7 7', ARROW_OUT = 'M5 12h14M12 5l7 7-7 7';
+const arrowIcon = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+
+// Upload a scope file, show the proposed breakdown for review, then create the WBS items.
+export async function importScope(pid, file, done) {
+  const fd = new FormData(); fd.append('file', file);
+  toast(t('loading'));
+  let r;
+  try { r = await api(`/projects/${pid}/scope-file`, { method: 'POST', form: fd }); } catch (e) { toast(e.message); return; }
+  if (!r.parsable || !r.items.length) { toast(r.parsable ? t('scope_no_items') : t('saved')); done?.(); return; }
+  const items = r.items.map((x) => ({ ...x, on: true, budget: x.amount || 0 }));
+  const hasExisting = (await api('/projects/' + pid)).items.length > 0;
+  const radio = (v, l, c) => `<label class="f" style="flex-direction:row;gap:6px;align-items:center"><input type="radio" name="mode" value="${v}" ${c ? 'checked' : ''} style="width:auto;min-height:0"> ${l}</label>`;
+  const m = modal({ title: `${t('scope_review')} (${items.length})`, wide: true, okText: t('create_breakdown'),
+    html: `<p class="muted" style="margin-top:0">${t('scope_review_help')}</p>
+      <div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:10px">
+        ${hasExisting ? radio('append', t('mode_append'), true) + radio('replace', t('mode_replace')) : ''}
+        <label class="f" style="flex-direction:row;gap:6px;align-items:center"><input type="checkbox" name="usetext" ${r.text ? 'checked' : ''}> ${t('scope_use_text')}</label></div>
+      <div class="tw" style="max-height:55vh;overflow:auto;border:1px solid var(--line);border-radius:10px"><table class="wbs"><thead><tr><th></th><th>${t('wbs')}</th><th>${t('level')}</th><th>${t('budget')}</th></tr></thead><tbody>
+      ${items.map((x, i) => `<tr data-i="${i}"><td><input type="checkbox" data-k="on" checked></td>
+        <td><div class="nm" style="padding-inline-start:${(x.level - 1) * 20}px"><span class="code">${esc(x.code || '')}</span><input data-k="name" value="${esc(x.name)}" style="min-width:260px"></div>${x.qty != null ? `<span class="small muted">${num(x.qty)} ${esc(x.unit || '')}${x.rate != null ? ' × ' + num(x.rate) : ''}</span>` : ''}</td>
+        <td class="nowrap"><button type="button" class="btn sm" data-lv="-1" title="${t('level')} -">${arrowIcon(ARROW_OUT)}</button><b style="margin:0 6px" data-lvl>${x.level}</b><button type="button" class="btn sm" data-lv="1" title="${t('level')} +">${arrowIcon(ARROW_IN)}</button></td>
+        <td><input data-k="budget" type="number" min="0" step="any" value="${x.budget || ''}" style="width:140px"></td></tr>`).join('')}</tbody></table></div>`,
+    onSubmit: async (_, form) => {
+      $$('tr[data-i]', form).forEach((tr) => { const x = items[tr.dataset.i]; x.on = $('[data-k=on]', tr).checked; x.name = $('[data-k=name]', tr).value; x.budget = Number($('[data-k=budget]', tr).value) || 0; });
+      const sel = items.filter((x) => x.on);
+      const mode = form.querySelector('[name=mode]:checked')?.value || 'append';
+      const res = await api(`/projects/${pid}/wbs-bulk`, { method: 'POST', body: { items: sel, mode, scope_text: form.usetext.checked ? r.text : null, scope_mode: 'append' } });
+      toast(`${t('saved')} (${res.count})`); const target = `#projects/${pid}/wbs`; if (location.hash === target) done?.(); else location.hash = target;
+    } });
+  $$('[data-lv]', m.form).forEach((b) => (b.onclick = () => {
+    const tr = b.closest('tr'), x = items[tr.dataset.i];
+    x.level = Math.max(1, Math.min(8, x.level + Number(b.dataset.lv)));
+    $('[data-lvl]', tr).textContent = x.level; $('.nm', tr).style.paddingInlineStart = `${(x.level - 1) * 20}px`;
+  }));
 }
 
 function wbs(el, d, reload) {
