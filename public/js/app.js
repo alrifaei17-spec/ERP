@@ -6,11 +6,11 @@ import * as V from './views.js';
 const NAV = [
   ['sec_main'], ['dashboard', 'dash', 'dashboard', 'dashboard'],
   ['sec_ops'], ['projects', 'proj', 'projects', 'projects'], ['equipment', 'eq', 'equipment', 'equipment'], ['daily', 'daily', 'daily', 'reports'], ['consolidated', 'cons', 'consolidated', 'reports'], ['notices', 'notice', 'notices', 'notices'], ['attendance', 'clock', 'attendance', 'attendance'],
-  ['sec_fin'], ['accounting', 'money', 'accounting', 'accounting'], ['pnl', 'chart', 'pnl', 'accounting'], ['payroll', 'people', 'payroll', 'payroll'],
+  ['sec_fin'], ['claims', 'cert', 'claims', 'contracts'], ['approvals', 'check', 'approvals', 'approvals'], ['accounting', 'money', 'accounting', 'accounting'], ['pnl', 'chart', 'pnl', 'accounting'], ['payroll', 'people', 'payroll', 'payroll'],
   ['sec_admin'], ['users', 'users', 'users', 'users'], ['settings', 'gear', 'settings', 'settings'],
 ];
 const ROUTES = {
-  dashboard: V.dashboard, projects: V.projects, equipment: V.equipment, daily: V.daily, consolidated: V.consolidated, notices: V.notices, attendance: V.attendance,
+  dashboard: V.dashboard, projects: V.projects, equipment: V.equipment, daily: V.daily, consolidated: V.consolidated, notices: V.notices, attendance: V.attendance, claims: V.claims, approvals: V.approvals,
   accounting: V.accounting, pnl: V.pnl, payroll: V.payroll, users: V.users, settings: V.settings,
 };
 
@@ -57,7 +57,8 @@ function shell() {
     if (n.length === 1) { pendingSec = n[0]; continue; }
     if (!can(n[3])) continue;
     if (pendingSec) { nav.push(`<div class="sec">${t(pendingSec)}</div>`); pendingSec = null; }
-    nav.push(`<a href="#${n[2]}" data-r="${n[2]}">${icon(n[1])}<span>${t(n[0])}</span></a>`);
+    if (n[0] === 'approvals' && !can('approvals', 'w')) continue;
+    nav.push(`<a href="#${n[2]}" data-r="${n[2]}">${icon(n[1])}<span>${t(n[0])}</span>${n[0] === 'approvals' && me.pending_approvals ? `<span class="badge">${me.pending_approvals}</span>` : ''}</a>`);
   }
   document.body.innerHTML = `<div class="app"><aside class="side" id="side">
     <div class="logo"><span class="mark">${c.logo ? `<img src="${img(c.logo)}" alt="">` : icon('proj')}</span><span>${esc(getLang() === 'en' && c.name_en ? c.name_en : c.name || t('app'))}</span></div>

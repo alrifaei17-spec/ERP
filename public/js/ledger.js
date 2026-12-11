@@ -48,8 +48,9 @@ export async function ledger(el, opts = {}) {
       onSubmit: async (v) => {
         if (opts.project_id) v.project_id = opts.project_id;
         if (opts.equipment_id) v.equipment_id = opts.equipment_id;
-        if (row) await api('/transactions/' + row.id, { method: 'PUT', body: v }); else await api('/transactions', { method: 'POST', body: v });
-        toast(t('saved')); load(); opts.onChange?.();
+        let res;
+        if (row) await api('/transactions/' + row.id, { method: 'PUT', body: v }); else res = await api('/transactions', { method: 'POST', body: v });
+        toast(res?.pending ? t('sent_for_approval') : t('saved')); load(); opts.onChange?.();
       },
     });
     void m;

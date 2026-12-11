@@ -14,7 +14,7 @@ export async function api(path, { method = 'GET', body, form } = {}) {
   const res = await fetch('/api' + path, { method, headers, body: payload });
   if (res.status === 401 && path !== '/auth/login') { logout(); throw new Error('unauthorized'); }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) { const e = new Error(data.error || res.statusText); e.data = data; throw e; }
+  if (!res.ok) { const e = new Error(data.error ? t('e_' + data.error) === 'e_' + data.error ? data.error : t('e_' + data.error) : res.statusText); e.data = data; throw e; }
   return data;
 }
 export function logout() { localStorage.removeItem('token'); state.token = null; location.hash = ''; location.reload(); }
@@ -41,7 +41,7 @@ export const sgn = (n) => (Number(n) >= 0 ? 'pos' : 'neg');
 export const can = (mod, lvl = 'r') => { const p = state.me?.perms?.[mod]; return p === 'w' || (lvl === 'r' && p === 'r'); };
 
 const COLORS = { active: 'blue', planning: 'yellow', on_hold: 'red', completed: 'green', working: 'green', idle: 'yellow', maintenance: 'orange', broken: 'red', sold: '',
-  submitted: 'orange', approved: 'green', returned: 'red', draft: 'yellow', posted: 'green', income: 'green', expense: 'red', high: 'orange', urgent: 'red', normal: '' };
+  submitted: 'orange', approved: 'green', rejected: 'red', paid: 'green', partial: 'blue', pending: 'orange', returned: 'red', draft: 'yellow', posted: 'green', income: 'green', expense: 'red', high: 'orange', urgent: 'red', normal: '' };
 export const chip = (s) => `<span class="chip ${COLORS[s] || ''}">${esc(t(s))}</span>`;
 export const bar = (actual, planned, cls = '') => `<div class="bar ${cls}" title="${t('actual')} ${pct(actual)} / ${t('planned')} ${pct(planned)}"><i style="width:${Math.min(100, actual || 0)}%"></i>${planned != null ? `<u style="inset-inline-start:calc(${Math.min(100, planned)}% - 1px)"></u>` : ''}</div>`;
 export const progressCell = (a, p) => `${bar(a, p)}<div class="barl"><span>${t('actual')} ${pct(a)}</span><span>${t('planned')} ${pct(p)}</span></div>`;
@@ -141,6 +141,7 @@ export function printDoc(title, bodyHtml, { subtitle = '' } = {}) {
 
 // ---- icons (inline SVG, stroke style) ----
 const P = {
+  cert: 'M6 2h9l5 5v15H6zM14 2v6h6M9 13h8M9 17h5', check: 'M9 12l2 2 4-4M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20',
   pin: 'M12 21s-7-6.5-7-12a7 7 0 0 1 14 0c0 5.5-7 12-7 12zM12 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4', clock: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20M12 6v6l4 2',
   dash: 'M3 13h8V3H3zm10 8h8V11h-8zM3 21h8v-6H3zm10-18v6h8V3z',
   proj: 'M3 21h18M5 21V7l7-4 7 4v14M9 9h1m4 0h1M9 13h1m4 0h1M9 17h1m4 0h1',

@@ -66,6 +66,8 @@ export function projectCalc(pid, at = todayStr()) {
   total.ev = ev; total.pv = pv;
   total.spi = pv > 0 ? ev / pv : null;
   total.cpi = ev > 0 && money.cost > 0 ? ev / money.cost : null;
-  total.expected_profit = (Number(p.contract_value) || 0) - total.budget_total;
+  const co = get("SELECT COALESCE(SUM(amount),0) a FROM change_orders WHERE project_id = ? AND status = 'approved'", pid);
+  total.contract_adjusted = (Number(p.contract_value) || 0) + (co?.a || 0);
+  total.expected_profit = total.contract_adjusted - total.budget_total;
   return { project: p, items: out, total };
 }

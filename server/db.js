@@ -115,6 +115,30 @@ CREATE INDEX IF NOT EXISTS ix_att_date ON attendance(date);
 CREATE TABLE IF NOT EXISTS attendance_rejects (
   id INTEGER PRIMARY KEY, user_id INTEGER, site_name TEXT, lat REAL, lng REAL, dist REAL, acc REAL, reason TEXT,
   created_at TEXT DEFAULT (datetime('now')))`);
+// Contracts: progress claims (مستخلصات), their payments, change orders; expense approval requests.
+addCol('projects', 'retention_pct', 'REAL DEFAULT 5');
+addCol('projects', 'advance_pct', 'REAL DEFAULT 0');
+addCol('projects', 'payment_days', 'INTEGER DEFAULT 30');
+db.exec(`CREATE TABLE IF NOT EXISTS change_orders (
+  id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, number INTEGER, title TEXT NOT NULL,
+  description TEXT, reason TEXT, amount REAL DEFAULT 0, cost REAL DEFAULT 0, days INTEGER DEFAULT 0, status TEXT DEFAULT 'draft',
+  client_ref TEXT, submitted_date TEXT, decision_date TEXT, decision_note TEXT, wbs_id INTEGER, created_by INTEGER,
+  created_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS claims (
+  id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, number INTEGER, date TEXT,
+  period_from TEXT, period_to TEXT, progress_pct REAL DEFAULT 0, contract_total REAL DEFAULT 0, gross_to_date REAL DEFAULT 0,
+  previous_gross REAL DEFAULT 0, gross REAL DEFAULT 0, retention_pct REAL DEFAULT 0, retention REAL DEFAULT 0,
+  advance_pct REAL DEFAULT 0, advance REAL DEFAULT 0, other_deductions REAL DEFAULT 0, other_note TEXT, net REAL DEFAULT 0,
+  approved_amount REAL, status TEXT DEFAULT 'draft', submitted_date TEXT, due_date TEXT, approved_date TEXT, notes TEXT,
+  created_by INTEGER, created_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS claim_payments (
+  id INTEGER PRIMARY KEY, claim_id INTEGER NOT NULL REFERENCES claims(id) ON DELETE CASCADE, date TEXT NOT NULL, amount REAL NOT NULL,
+  method TEXT, reference TEXT, transaction_id INTEGER, created_by INTEGER, created_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS expense_requests (
+  id INTEGER PRIMARY KEY, date TEXT NOT NULL, amount REAL NOT NULL, category TEXT, description TEXT, party TEXT, reference TEXT,
+  project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE, wbs_id INTEGER, equipment_id INTEGER, status TEXT DEFAULT 'pending',
+  requested_by INTEGER, decided_by INTEGER, decided_at TEXT, decision_note TEXT, transaction_id INTEGER,
+  created_at TEXT DEFAULT (datetime('now')))`);
 db.exec(`CREATE TABLE IF NOT EXISTS project_files (
   id INTEGER PRIMARY KEY, project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE, filename TEXT NOT NULL,
   original_name TEXT, kind TEXT, uploaded_by INTEGER, created_at TEXT DEFAULT (datetime('now')))`);
@@ -129,14 +153,14 @@ export function tx(fn) {
 }
 
 // Default role permissions: r = read, w = read + write. Editable by admin in settings.
-export const MODULES = ['dashboard', 'projects', 'equipment', 'accounting', 'payroll', 'reports', 'notices', 'attendance', 'users', 'settings'];
+export const MODULES = ['dashboard', 'projects', 'equipment', 'accounting', 'payroll', 'reports', 'notices', 'attendance', 'contracts', 'approvals', 'users', 'settings'];
 export const DEFAULT_ROLES = {
-  admin:      { dashboard: 'w', projects: 'w', equipment: 'w', accounting: 'w', payroll: 'w', reports: 'w', notices: 'w', attendance: 'w', users: 'w', settings: 'w' },
-  manager:    { dashboard: 'r', projects: 'w', equipment: 'r', accounting: 'r', reports: 'w', notices: 'w', attendance: 'w' },
-  accountant: { dashboard: 'r', projects: 'r', equipment: 'r', accounting: 'w', payroll: 'w', reports: 'r', notices: 'r', attendance: 'w' },
+  admin:      { dashboard: 'w', projects: 'w', equipment: 'w', accounting: 'w', payroll: 'w', reports: 'w', notices: 'w', attendance: 'w', contracts: 'w', approvals: 'w', users: 'w', settings: 'w' },
+  manager:    { dashboard: 'r', projects: 'w', equipment: 'r', accounting: 'r', reports: 'w', notices: 'w', attendance: 'w', contracts: 'w', approvals: 'w' },
+  accountant: { dashboard: 'r', projects: 'r', equipment: 'r', accounting: 'w', payroll: 'w', reports: 'r', notices: 'r', attendance: 'w', contracts: 'w' },
   engineer:   { projects: 'r', reports: 'w', notices: 'r', attendance: 'r' },
   fleet:      { dashboard: 'r', projects: 'r', equipment: 'w', notices: 'r', attendance: 'r' },
-  viewer:     { dashboard: 'r', projects: 'r', equipment: 'r', accounting: 'r', reports: 'r', notices: 'r', attendance: 'r' },
+  viewer:     { dashboard: 'r', projects: 'r', equipment: 'r', accounting: 'r', reports: 'r', notices: 'r', attendance: 'r', contracts: 'r' },
 };
 // Roles whose project access is limited to projects they are assigned to.
 export const SCOPED_ROLES = ['engineer'];
@@ -149,11 +173,13 @@ export function getSetting(key, fallback = null) {
 export function setSetting(key, value) {
   run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, JSON.stringify(value));
 }
+// Modules added after the first release: roles saved earlier get their default level.
+const NEW_MODULES = ['attendance', 'contracts', 'approvals'];
 export const rolePerms = () => {
   const saved = getSetting('roles') || {};
   const out = { ...DEFAULT_ROLES, ...saved };
   // Roles saved before a module existed get that module's default level.
-  for (const [k, v] of Object.entries(saved)) if (DEFAULT_ROLES[k]) for (const m of ['attendance']) if (!(m in v) && DEFAULT_ROLES[k][m]) out[k] = { ...out[k], [m]: DEFAULT_ROLES[k][m] };
+  for (const [k, v] of Object.entries(saved)) if (DEFAULT_ROLES[k]) for (const m of NEW_MODULES) if (!(m in v) && DEFAULT_ROLES[k][m]) out[k] = { ...out[k], [m]: DEFAULT_ROLES[k][m] };
   return out;
 };
 

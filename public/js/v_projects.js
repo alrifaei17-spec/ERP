@@ -1,5 +1,6 @@
 // Projects: list, create, and the project file (overview, scope, WBS, Gantt, finance, reports, log, team).
 import { geoEditor } from './v_attendance.js';
+import { contractTab } from './v_contracts.js';
 import { t, getLang } from './i18n.js';
 import { $, $$, esc, api, money, short, pct, icon, chip, table, bindRows, modal, confirmDel, toast, can, state, today, addDays, usersList, projectsList, progressCell, bar, chart, C, monthNames, printDoc, STATUS_P, fdt, sgn, img, num } from './core.js';
 import { ledger } from './ledger.js';
@@ -60,13 +61,13 @@ export async function projects(main, [id, tab]) {
   draw();
 }
 
-const TABS = ['overview', 'scope', 'wbs', 'gantt', 'finance', 'daily', 'team', 'log'];
+const TABS = ['overview', 'scope', 'wbs', 'gantt', 'contract', 'finance', 'daily', 'team', 'log'];
 
 async function projectFile(main, id, tab) {
   const d = await api('/projects/' + id);
   const p = d.project, T = d.total, w = can('projects', 'w');
   setTitle(p.name);
-  const tabs = TABS.filter((x) => (x !== 'finance' || can('accounting') || w) && (x !== 'daily' || can('reports')));
+  const tabs = TABS.filter((x) => (x !== 'finance' || can('accounting') || w) && (x !== 'daily' || can('reports')) && (x !== 'contract' || can('contracts')));
   main.innerHTML = `<div class="ph"><div class="grow"><a href="#projects" class="small">${t('projects')}</a> / <span class="small muted">${esc(p.code || '')}</span>
     <h1>${esc(p.name)}</h1><p class="muted">${chip(p.status)} ${esc(t(p.type))} · ${esc([p.client, p.location, p.manager_name && `${t('manager')}: ${p.manager_name}`].filter(Boolean).join(' · '))} · <span class="nowrap" dir="ltr">${esc(p.start_date || '')} → ${esc(p.end_date || '')}</span></p></div>
     <button class="btn" id="prt">${icon('print')} ${t('project_report')}</button>
@@ -83,7 +84,7 @@ async function projectFile(main, id, tab) {
   }
   const el = $('#tb');
   const reload = () => projectFile(main, id, tab);
-  ({ overview, scope, wbs, gantt, finance, daily: dailyTab, team, log }[tab] || overview)(el, d, reload);
+  ({ overview, scope, wbs, gantt, contract: contractTab, finance, daily: dailyTab, team, log }[tab] || overview)(el, d, reload);
 }
 
 function overview(el, d) {

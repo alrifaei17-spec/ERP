@@ -3,6 +3,7 @@
 // eng1@demo.local, eng2@demo.local, fleet@demo.local
 import bcrypt from 'bcryptjs';
 import { all, get, run, tx, setSetting, getSetting } from '../server/db.js';
+import { projectCalc } from '../server/calc.js';
 
 if (get('SELECT id FROM projects LIMIT 1')) { console.log('Database already has projects; seed skipped.'); process.exit(0); }
 
@@ -99,7 +100,7 @@ tx(() => {
   for (const p of P.filter(p => p.status !== 'planning')) {
     const c = calcEnd(p);
     const days = Math.max(1, (Math.min(new Date(today), new Date(p.end)) - new Date(p.start)) / 864e5);
-    const spend = p.contract_value * 0.82 * (p.done ? 0.97 : Math.min(1, days / ((new Date(p.end) - new Date(p.start)) / 864e5)) * (p.lag > 5 ? 1.05 : 0.95));
+    const spend = p.contract_value * 0.6 * (p.done ? 0.97 : projectCalc(p.id).total.actual / 100);
     for (const [cat, share] of ecats) {
       const n = between(5, 10);
       for (let k = 0; k < n; k++) {
@@ -110,9 +111,23 @@ tx(() => {
       }
     }
     run(`INSERT INTO transactions(kind,date,amount,category,description,project_id,party,created_by) VALUES('income',?,?,?,?,?,?,?)`, addDays(p.start, 10), p.contract_value * 0.1, 'دفعة مقدمة', 'السلفة التشغيلية 10%', p.id, p.client, U.accountant);
-    const certs = p.done ? 6 : Math.floor(days / 45);
-    for (let k = 1; k <= certs; k++)
-      run(`INSERT INTO transactions(kind,date,amount,category,description,project_id,party,reference,created_by) VALUES('income',?,?,?,?,?,?,?,?)`, addDays(p.start, Math.min(days, 45 * k)), Math.round(p.contract_value * (p.done ? 0.9 / 6 : 0.11) / 1000) * 1000, 'مستخلص', `المستخلص رقم ${k}`, p.id, p.client, `CERT-${k}`, U.accountant);
+    const certs = p.done ? 6 : Math.floor(days / 36);
+    // Progress claims: 5% retention and 10% advance recovery; the latest claim of a running project is still unpaid.
+    run('UPDATE projects SET retention_pct = 5, advance_pct = 10, payment_days = 30 WHERE id = ?', p.id);
+    // Billed up to a little below the actual WBS progress, so a new claim at today's progress is positive.
+    const share = p.done ? 0.9 / 6 : certs ? Math.max(0.02, (projectCalc(p.id).total.actual / 100 - 0.06) / certs) : 0;
+    for (let k = 1; k <= certs; k++) {
+      const date = addDays(p.start, Math.min(days, 36 * k)), gross = Math.round(p.contract_value * share / 1000) * 1000;
+      const ret = Math.round(gross * 0.05), adv = Math.round(gross * 0.1), net = gross - ret - adv, unpaid = k === certs && !p.done;
+      const cid = Number(run(`INSERT INTO claims(project_id,number,date,progress_pct,contract_total,gross_to_date,previous_gross,gross,retention_pct,retention,advance_pct,advance,net,approved_amount,status,submitted_date,due_date,approved_date,created_by)
+        VALUES(?,?,?,?,?,?,?,?,5,?,10,?,?,?,?,?,?,?,?)`, p.id, k, date, Math.round(share * k * 1000) / 10, p.contract_value, gross * k, gross * (k - 1), gross, ret, adv, net, unpaid ? null : net,
+        unpaid ? 'submitted' : 'paid', date, addDays(date, 30), unpaid ? null : addDays(date, 10), U.accountant).lastInsertRowid);
+      if (!unpaid) {
+        const pd = addDays(date, 20) > today ? today : addDays(date, 20);
+        const tid = Number(run(`INSERT INTO transactions(kind,date,amount,category,description,project_id,party,reference,source,created_by) VALUES('income',?,?,?,?,?,?,?,'claim',?)`, pd, net, 'مستخلص', `دفعة المستخلص رقم ${k} - ${p.name}`, p.id, p.client, `مستخلص ${k}`, U.accountant).lastInsertRowid);
+        run('INSERT INTO claim_payments(claim_id,date,amount,method,reference,transaction_id,created_by) VALUES(?,?,?,?,?,?,?)', cid, pd, net, 'تحويل مصرفي', `TRF-${p.id}${k}`, tid, U.accountant);
+      }
+    }
   }
   function calcEnd() { return null; }
 
@@ -150,6 +165,14 @@ tx(() => {
         p.id, U[p.eng], date, weather[between(0, 3)], between(18, 65), 'شفل 1، قلاب 3، خباطة 1', work[k], 'استمرار العمل حسب الجدول', issues[k] || null, 'لا توجد حوادث', d > 2 ? 'approved' : 'submitted', d > 2 ? U.manager : null, d > 2 ? date + ' 20:00:00' : null);
     }
   }
+
+  // Change orders on the first project: one approved by the client, one waiting.
+  run("INSERT INTO change_orders(project_id,number,title,description,reason,amount,cost,days,status,client_ref,submitted_date,decision_date,created_by) VALUES(?,1,?,?,?,?,?,?,'approved',?,?,?,?)",
+    P[0].id, 'إضافة طابق خدمات للبلوك C', 'إنشاء طابق خدمات إضافي بمساحة 450 م2 حسب طلب العميل', 'طلب العميل', 180_000_000, 138_000_000, 30, 'كتاب الهيئة 1123', addDays(today, -35), addDays(today, -20), U.manager);
+  run("INSERT INTO change_orders(project_id,number,title,description,reason,amount,cost,days,status,submitted_date,created_by) VALUES(?,2,?,?,?,?,?,?,'submitted',?,?)",
+    P[0].id, 'تغيير نوع الكاشي للممرات', 'استبدال الكاشي المحلي بسيراميك مستورد للممرات العامة', 'تعديل مواصفات', 42_000_000, 31_000_000, 0, addDays(today, -6), U.manager);
+  setSetting('approval', { threshold: 25_000_000 });
+  run("INSERT INTO expense_requests(date,amount,category,description,party,project_id,requested_by) VALUES(?,?,?,?,?,?,?)", today, 38_500_000, 'مواد', 'شراء حديد تسليح 40 طن', 'معمل حديد الشمال', P[0].id, U.eng1);
 
   // Attendance: work-site circles for the active projects and the HQ, and the engineers' employee records linked to their accounts.
   const geo = [[33.2797, 44.3786], [33.3406, 44.4009], [32.6160, 44.0249], [33.3000, 44.3500], [33.2500, 44.4000]];

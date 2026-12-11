@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { all, get, run, tx, audit } from '../db.js';
 import { can, has, canSeeProject } from '../auth.js';
 import { pick, insertSql, updateSql, h, fail, isDate } from '../util.js';
+import { needsApproval, requestApproval } from './contracts.js';
 
 export const r = Router();
 const TF = ['kind', 'date', 'amount', 'category', 'description', 'party', 'reference', 'project_id', 'wbs_id', 'equipment_id'];
@@ -39,6 +40,7 @@ r.post('/transactions', h((req) => {
   if (!isDate(d.date) || !(Number(d.amount) > 0)) fail(400, 'date and a positive amount are required');
   if (!mayWrite(req.user, d)) fail(403, 'forbidden');
   d.amount = Number(d.amount); d.created_by = req.user.id; d.source = 'manual';
+  if (needsApproval(req.user, d)) return { pending: true, request_id: requestApproval(req.user, d) };
   const [s, p] = insertSql('transactions', d);
   const id = Number(run(s, ...p).lastInsertRowid);
   audit(req.user.id, 'create', 'transaction', id, `${d.kind} ${d.amount}`);
@@ -59,6 +61,7 @@ r.delete('/transactions/:id', h((req) => {
   if (!t) fail(404, 'not found');
   if (!mayWrite(req.user, t)) fail(403, 'forbidden');
   if (t.source === 'payroll') fail(400, 'reopen the payroll run instead');
+  if (t.source === 'claim') fail(400, 'tx_from_claim');
   run('UPDATE maintenance SET transaction_id = NULL, cost = 0 WHERE transaction_id = ?', t.id);
   run('DELETE FROM transactions WHERE id = ?', t.id);
   audit(req.user.id, 'delete', 'transaction', t.id, `${t.kind} ${t.amount}`);

@@ -71,6 +71,8 @@ export async function settings(main) {
       <div class="card"><h2>${t('lists')}</h2>
         <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn" id="l1">${t('manage_cats')} (${(s.lists?.equipment_categories || []).length})</button><button type="button" class="btn" id="l2">${t('company_locations')} (${(s.lists?.locations || []).length})</button><a class="btn" href="#attendance/sites">${icon('pin')} ${t('att_sites')}</a></div>
         <p class="small muted">${t('locations_help')}</p></div>
+      <form class="card" id="apf"><h2>${t('approval_title')}</h2><p class="small muted">${t('approval_help')}</p>
+        <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap"><label class="f" style="margin:0">${t('approval_threshold')}<input name="threshold" type="number" min="0" step="any" value="${esc(state.me.approval_threshold || 0)}"></label><button class="btn p">${t('save')}</button></div></form>
     </div></div>
   <h2 style="margin-top:22px">${t('notif_channels')}</h2>
   <div class="grid g2">
@@ -92,6 +94,7 @@ export async function settings(main) {
   $('#cf').onsubmit = async (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); await api('/settings', { method: 'PUT', body: { company: f } }); await reloadMe(); toast(t('saved')); };
   $('#tf').onsubmit = async (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); f.show_logo = !!e.target.show_logo.checked; await api('/settings', { method: 'PUT', body: { template: f } }); await reloadMe(); toast(t('saved')); };
   $('#lg').onchange = async (e) => { const fd = new FormData(); fd.append('file', e.target.files[0]); await api('/settings/logo', { method: 'POST', form: fd }); await reloadMe(); toast(t('saved')); settings(main); };
+  $('#apf').onsubmit = async (e) => { e.preventDefault(); await api('/approvals/settings', { method: 'PUT', body: { threshold: Number(e.target.threshold.value) || 0 } }); await reloadMe(); toast(t('saved')); };
   $('#l1').onclick = () => editList('equipment_categories', t('manage_cats'), () => settings(main));
   $('#l2').onclick = () => editList('locations', t('company_locations'), () => settings(main));
   $('#smf').onsubmit = async (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); f.secure = !!e.target.secure.checked; await api('/settings', { method: 'PUT', body: { smtp: f } }); await reloadMe(); toast(t('saved')); settings(main); };

@@ -16,7 +16,7 @@ export async function attendance(main, [tab = 'me']) {
 
 // ---- errors from the server, in words people understand ----
 export function attErr(e) {
-  const d = e.data || {}, m = e.message;
+  const d = e.data || {}, m = d.error || e.message;
   if (m === 'outside_site') return t('att_outside').replace('{d}', d.dist).replace('{r}', d.radius);
   if (m === 'low_accuracy') return t('att_low_acc').replace('{a}', Math.round(d.acc));
   if (['site_not_set', 'already_checked_in', 'not_checked_in', 'no_site'].includes(m)) return t('att_' + m);
@@ -81,7 +81,7 @@ async function records(el) {
   let last;
   const load = async () => {
     const q = new URLSearchParams({ from: $('#f1').value, to: $('#f2').value, site: $('#fs').value });
-    try { last = await api('/attendance?' + q); } catch (e) { $('#rr').innerHTML = `<div class="card"><p class="err">${e.message === 'forbidden' ? t('att_no_records') : esc(e.message)}</p></div>`; return; }
+    try { last = await api('/attendance?' + q); } catch (e) { $('#rr').innerHTML = `<div class="card"><p class="err">${e.data?.error === 'forbidden' ? t('att_no_records') : esc(e.message)}</p></div>`; return; }
     $('#rr').innerHTML = body(last, true);
   };
   const body = (d, screen) => {
@@ -92,10 +92,10 @@ async function records(el) {
       { label: t('att_site'), k: 'site_name' }, { label: t('check_in'), fmt: (r) => hm(r.check_in) }, { label: t('check_out'), fmt: (r) => r.check_out ? hm(r.check_out) : `<span class="chip orange">${t('att_on_site')}</span>` },
       { label: t('hours'), cls: 'n', fmt: (r) => hrs(r.hours) }, { label: t('att_dist'), cls: 'n', fmt: (r) => `${r.in_dist ?? "—"} ${mu()}` }];
     return `<div class="kpis">
-        <div class="kpi"><span class="muted small">${t('att_present')}</span><b>${Object.keys(per).length}</b></div>
-        ${!multi ? `<div class="kpi"><span class="muted small">${t('att_absent')}</span><b>${d.absent.length}</b></div>` : ''}
-        <div class="kpi"><span class="muted small">${t('att_rejected')}</span><b>${d.rejects.length}</b></div>
-        <div class="kpi"><span class="muted small">${t('hours')}</span><b>${hrs(d.rows.reduce((a, r) => a + (r.hours || 0), 0))}</b></div></div>
+        <div class="kpi"><div><div class="l">${t('att_present')}</div><div class="v">${Object.keys(per).length}</div></div></div>
+        ${!multi ? `<div class="kpi"><div><div class="l">${t('att_absent')}</div><div class="v">${d.absent.length}</div></div></div>` : ''}
+        <div class="kpi"><div><div class="l">${t('att_rejected')}</div><div class="v">${d.rejects.length}</div></div></div>
+        <div class="kpi"><div><div class="l">${t('hours')}</div><div class="v">${hrs(d.rows.reduce((a, r) => a + (r.hours || 0), 0))}</div></div></div></div>
       ${multi ? `<div class="card p0"><h2 style="padding:14px 16px 0">${t('att_summary')}</h2>${table(Object.values(per), [{ label: t('name'), k: 'name' }, { label: t('att_days'), cls: 'n', fmt: (p) => p.days.size }, { label: t('hours'), cls: 'n', fmt: (p) => hrs(p.hours) }])}</div>` : ''}
       <div class="card p0"><h2 style="padding:14px 16px 0">${t('att_records')}</h2>${table(d.rows, cols)}</div>
       ${d.absent.length ? `<div class="card"><h2>${t('att_absent')}</h2>${d.absent.map((a) => `<span class="chip red" style="margin:3px">${esc(a.name)}${a.site ? ' · ' + esc(a.site) : ''}</span>`).join('')}</div>` : ''}
@@ -104,7 +104,7 @@ async function records(el) {
   };
   ['#f1', '#f2', '#fs'].forEach((s) => ($(s).onchange = load));
   $('#wk').onclick = () => { $('#f1').value = addDays(today(), -6); $('#f2').value = today(); load(); };
-  $('#pr').onclick = () => last && printDoc(t('att_report'), body(last).replace(/<div class="kpis">[\s\S]*?<\/div><\/div>/, ''), { subtitle: last.from === last.to ? last.from : `${last.from} → ${last.to}` });
+  $('#pr').onclick = () => last && printDoc(t('att_report'), body(last).replace(/<div class="kpis">[\s\S]*?<\/div><\/div><\/div>\s*<\/div>/, ''), { subtitle: last.from === last.to ? last.from : `${last.from} → ${last.to}` });
   load();
 }
 

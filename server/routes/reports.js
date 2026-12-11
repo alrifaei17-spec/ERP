@@ -135,6 +135,13 @@ r.get('/dashboard', h((req) => {
     out.cards.reports_pending = rs.filter(x => x.status === 'submitted').length;
     for (const x of rs.filter(x => x.issues && x.status === 'submitted').slice(0, 5)) out.alerts.push({ type: 'issue', text: `${x.project_name}: ${x.issues.slice(0, 80)}`, link: `daily/${x.id}` });
   }
+  if (has(u, 'contracts')) {
+    const cl = all("SELECT c.id, c.number, c.due_date, c.status, c.net, c.approved_amount, c.project_id, p.name project_name, (SELECT COALESCE(SUM(amount),0) FROM claim_payments WHERE claim_id = c.id) paid FROM claims c JOIN projects p ON p.id = c.project_id WHERE c.status IN ('submitted','approved','partial')").filter(x => canSeeProject(u, x.project_id));
+    const open = cl.map(x => ({ ...x, bal: (x.approved_amount ?? x.net) - x.paid })).filter(x => x.bal > 0);
+    out.cards.receivable = open.reduce((a, x) => a + x.bal, 0);
+    for (const x of open.filter(x => x.due_date && x.due_date < t)) out.alerts.push({ type: 'claim_overdue', text: `${x.project_name} - #${x.number}`, value: x.due_date, link: `claims/${x.id}` });
+  }
+  if (has(u, 'approvals', 'w')) { const n = get("SELECT COUNT(*) n FROM expense_requests WHERE status = 'pending'").n; if (n) out.alerts.unshift({ type: 'approvals', text: String(n), link: 'approvals' }); }
   if (has(u, 'notices')) out.notices = all('SELECT id, title, priority, created_at, project_id FROM notices ORDER BY id DESC LIMIT 5').filter(n => !n.project_id || canSeeProject(u, n.project_id));
   return out;
 }));

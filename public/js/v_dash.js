@@ -2,7 +2,7 @@
 import { t } from './i18n.js';
 import { $, esc, api, money, short, pct, icon, chart, C, monthNames, progressCell, chip, table, bindRows, can, fdt, state } from './core.js';
 
-const AL = { late: ['al_late', 'orange'], overdue: ['al_overdue', 'red'], service: ['al_service', 'yellow'], service_overdue: ['al_service_overdue', 'red'], broken: ['al_broken', 'red'], issue: ['al_issue', 'blue'] };
+const AL = { late: ['al_late', 'orange'], overdue: ['al_overdue', 'red'], service: ['al_service', 'yellow'], service_overdue: ['al_service_overdue', 'red'], broken: ['al_broken', 'red'], issue: ['al_issue', 'blue'], claim_overdue: ['al_claim_overdue', 'red'], approvals: ['al_approvals', 'orange'] };
 
 export async function dashboard(main) {
   const d = await api('/dashboard');
@@ -15,6 +15,7 @@ export async function dashboard(main) {
     kp.push(k(c.year_profit >= 0 ? 'g' : 'r', 'wallet', t('year_profit'), short(c.year_profit), c.year_income ? `${t('margin')} ${pct(c.year_profit / c.year_income * 100)}` : ''));
   }
   if (c.active_projects != null) kp.push(k('o', 'proj', t('active_projects'), c.active_projects, `${t('of_total')} ${c.projects} · ${short(c.contracts)}`));
+  if (c.receivable != null) kp.push(k('o', 'cert', t('outstanding'), short(c.receivable), `<a href="#claims">${t('claims')}</a>`));
   if (c.equipment != null) kp.push(k('', 'eq', t('fleet_working'), `${c.equipment_working} / ${c.equipment}`, ''));
   if (c.reports_pending != null) kp.push(k('o', 'daily', t('reports_pending'), c.reports_pending, `${t('daily')}: ${c.reports_today}`));
 
