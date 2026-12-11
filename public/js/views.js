@@ -6,3 +6,5 @@ export { daily, consolidated, notices } from './v_reports.js';
 export { users, settings } from './v_admin.js';
 export { attendance } from './v_attendance.js';
 export { claims, approvals } from './v_contracts.js';
+export { procurement } from './v_procure.js';
+export { subcontractors } from './v_subs.js';

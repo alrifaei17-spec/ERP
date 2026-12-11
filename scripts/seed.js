@@ -174,6 +174,65 @@ tx(() => {
   setSetting('approval', { threshold: 25_000_000 });
   run("INSERT INTO expense_requests(date,amount,category,description,party,project_id,requested_by) VALUES(?,?,?,?,?,?,?)", today, 38_500_000, 'مواد', 'شراء حديد تسليح 40 طن', 'معمل حديد الشمال', P[0].id, U.eng1);
 
+  // Procurement: catalog, suppliers, orders already received into the stores, open requests; subcontractors.
+  const IT = {};
+  for (const [k, code, name, unit, cat, min] of [['reb', 'M-001', 'حديد تسليح 16 ملم', 'طن', 'حديد', 10], ['reb12', 'M-002', 'حديد تسليح 12 ملم', 'طن', 'حديد', 8], ['cem', 'M-010', 'سمنت مقاوم', 'كيس', 'سمنت', 400],
+    ['sand', 'M-020', 'رمل', 'م3', 'ركام', 40], ['grav', 'M-021', 'حصو', 'م3', 'ركام', 40], ['brick', 'M-030', 'طابوق جمهوري', 'ألف طابوقة', 'بناء', 20], ['cab', 'E-001', 'كيبل 4×16 ملم', 'متر', 'كهرباء', 200], ['dsl', 'F-001', 'زيت محركات 15W40', 'لتر', 'زيوت', 100]])
+    IT[k] = Number(run('INSERT INTO items(code,name,unit,category,min_qty) VALUES(?,?,?,?,?)', code, name, unit, cat, min).lastInsertRowid);
+  const SP = {};
+  for (const [k, name, cat, phone] of [['iron', 'معمل حديد الشمال', 'حديد', '07701112233'], ['cem', 'معمل سمنت الكوفة', 'سمنت', '07802223344'], ['agg', 'مقالع الرمادي للركام', 'ركام', '07503334455'], ['elec', 'شركة الضياء للمواد الكهربائية', 'كهرباء', '07714445566']])
+    SP[k] = Number(run('INSERT INTO suppliers(name,category,phone) VALUES(?,?,?)', name, cat, phone).lastInsertRowid);
+  const site = (p) => ['project', String(p.id), p.name];
+  let poN = 0;
+  const po = (sup, p, date, lines, recv) => {
+    const [st, sr, sn] = p ? site(p) : ['location', 'المخزن', 'المخزن'];
+    const id = Number(run('INSERT INTO purchase_orders(number,supplier_id,project_id,site_type,site_ref,site_name,date,status,created_by) VALUES(?,?,?,?,?,?,?,?,?)', ++poN, sup, p?.id ?? null, st, sr, sn, date, recv ? 'received' : 'sent', U.accountant).lastInsertRowid);
+    for (const [it, qty, price] of lines) {
+      const item = get('SELECT name, unit FROM items WHERE id = ?', it);
+      run('INSERT INTO po_lines(po_id,item_id,description,qty,unit,price,received_qty) VALUES(?,?,?,?,?,?,?)', id, it, item.name, qty, item.unit, price, recv ? qty : 0);
+      if (recv) run("INSERT INTO stock_moves(item_id,site_type,site_ref,site_name,date,qty,kind,unit_cost,ref_type,ref_id,project_id,note,created_by) VALUES(?,?,?,?,?,?,'receipt',?,'po',?,?,?,?)", it, st, sr, sn, date, qty, price, id, p?.id ?? null, `استلام أمر الشراء ${poN}`, U.accountant);
+    }
+    return id;
+  };
+  const issue = (it, p, date, qty, note) => run("INSERT INTO stock_moves(item_id,site_type,site_ref,site_name,date,qty,kind,project_id,note,created_by) VALUES(?,?,?,?,?,?,'issue',?,?,?)", it, 'project', String(p.id), p.name, date, -qty, p.id, note, U[p.eng]);
+  const A = active;
+  po(SP.iron, A[0], addDays(today, -40), [[IT.reb, 60, 1_050_000], [IT.reb12, 40, 1_030_000]], true);
+  po(SP.cem, A[0], addDays(today, -25), [[IT.cem, 3000, 9_500]], true);
+  po(SP.agg, A[0], addDays(today, -20), [[IT.sand, 200, 18_000], [IT.grav, 220, 22_000]], true);
+  po(SP.cem, A[1], addDays(today, -15), [[IT.cem, 1200, 9_500]], true);
+  po(SP.elec, null, addDays(today, -30), [[IT.cab, 1500, 14_000], [IT.dsl, 600, 4_500]], true);
+  issue(IT.reb, A[0], addDays(today, -30), 48, 'صب سقف الطابق الثالث'); issue(IT.reb12, A[0], addDays(today, -28), 25, 'أعمدة الطابق الرابع');
+  issue(IT.cem, A[0], addDays(today, -10), 2750, 'صب ولبخ'); issue(IT.sand, A[0], addDays(today, -8), 120, 'خرسانة'); issue(IT.cem, A[1], addDays(today, -5), 650, 'أرصفة');
+  po(SP.iron, A[0], addDays(today, -2), [[IT.reb, 30, 1_060_000]], false);
+  const pr = (p, by, status, lines, note, daysAgo) => {
+    const n = (get('SELECT MAX(number) n FROM purchase_requests').n || 0) + 1;
+    const id = Number(run('INSERT INTO purchase_requests(number,project_id,site_type,site_ref,site_name,date,needed_by,priority,status,notes,requested_by,decided_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+      n, p.id, 'project', String(p.id), p.name, addDays(today, -daysAgo), addDays(today, 5), status === 'pending' ? 'high' : 'normal', status, note, by, status === 'pending' ? null : U.manager).lastInsertRowid);
+    for (const [it, qty, price] of lines) { const item = get('SELECT name, unit FROM items WHERE id = ?', it); run('INSERT INTO pr_lines(pr_id,item_id,description,qty,unit,est_price) VALUES(?,?,?,?,?,?)', id, it, item.name, qty, item.unit, price); }
+  };
+  pr(A[0], U.eng1, 'ordered', [[IT.reb, 30, 1_050_000]], 'لسقف الطابق الخامس', 4);
+  pr(A[0], U.eng1, 'pending', [[IT.cem, 1500, 9_500], [IT.brick, 40, 210_000]], 'السمنت قارب على النفاد بالموقع', 1);
+  pr(A[1], U.eng2, 'approved', [[IT.grav, 300, 22_000]], 'طبقة السبيس', 2);
+
+  const SC = {};
+  for (const [k, name, trade, phone] of [['el', 'شركة النور للمقاولات الكهربائية', 'كهرباء', '07709998877'], ['pl', 'مؤسسة الفرات للتأسيسات الصحية', 'صحيات', '07807776655'], ['as', 'شركة الجسر للإسفلت', 'إسفلت', '07505554433']])
+    SC[k] = Number(run('INSERT INTO subcontractors(name,trade,phone) VALUES(?,?,?)', name, trade, phone).lastInsertRowid);
+  const sub = (sc, p, title, value, pcts) => {
+    const cid = Number(run('INSERT INTO subcontracts(subcontractor_id,project_id,title,scope,value,retention_pct,start_date,end_date,status,created_by) VALUES(?,?,?,?,?,5,?,?,?,?)', sc, p.id, title, title, value, p.start, p.end, 'active', U.manager).lastInsertRowid);
+    let prev = 0;
+    pcts.forEach((pc, i) => {
+      const gross = Math.round(value * pc / 100 - prev); prev += gross;
+      const ret = Math.round(gross * 0.05), paid = i < pcts.length - 1;
+      run('INSERT INTO sub_claims(subcontract_id,number,date,progress_pct,gross,retention,net,status,paid_date,created_by) VALUES(?,?,?,?,?,?,?,?,?,?)', cid, i + 1, addDays(today, -15 * (pcts.length - i)), pc, gross, ret, gross - ret, paid ? 'paid' : 'pending', paid ? addDays(today, -15 * (pcts.length - i) + 5) : null, U.accountant);
+    });
+    return cid;
+  };
+  const c1 = sub(SC.el, A[0], 'التأسيسات الكهربائية للبلوكات A و B', 420_000_000, [10, 25, 35]);
+  const c2 = sub(SC.pl, A[0], 'التأسيسات الصحية والمجاري', 310_000_000, [15, 30]);
+  const c3 = sub(SC.as, A[1], 'فرش طبقة الإسفلت السطحية', 650_000_000, [20, 40]);
+  for (const [sc, c, q, ti, sa, cm] of [[SC.el, c1, 4, 3, 5, 'شغل نظيف بس متأخر أسبوع'], [SC.el, c1, 5, 4, 4, ''], [SC.pl, c2, 3, 3, 4, 'يحتاج متابعة بالفحص'], [SC.as, c3, 5, 5, 4, 'ممتاز']])
+    run('INSERT INTO sub_ratings(subcontractor_id,subcontract_id,date,quality,time,safety,comment,created_by) VALUES(?,?,?,?,?,?,?,?)', sc, c, addDays(today, -between(3, 40)), q, ti, sa, cm || null, U.manager);
+
   // Attendance: work-site circles for the active projects and the HQ, and the engineers' employee records linked to their accounts.
   const geo = [[33.2797, 44.3786], [33.3406, 44.4009], [32.6160, 44.0249], [33.3000, 44.3500], [33.2500, 44.4000]];
   P.forEach((p, i) => { if (p.status !== 'completed') run('UPDATE projects SET geo_lat = ?, geo_lng = ?, geo_radius = ? WHERE id = ?', geo[i % geo.length][0], geo[i % geo.length][1], 300, p.id); });

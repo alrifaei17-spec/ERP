@@ -183,7 +183,10 @@ export async function approvals(main) {
       : { label: t('status'), fmt: (x) => `${cchip(x.status)}<div class="small muted">${esc(x.decider || '')} ${fdt(x.decided_at)}${x.decision_note ? ' · ' + esc(x.decision_note) : ''}</div>` }];
   main.innerHTML = `<div class="card"><p class="muted" style="margin:0">${d.threshold ? t('approval_rule').replace('{n}', money(d.threshold)) : t('approval_off')}</p></div>
     <div class="card p0"><h2 style="padding:14px 16px 0">${t('pending_approvals')} <span class="chip orange">${d.pending.length}</span></h2>${table(d.pending, cols(true), { empty: t('no_pending') })}</div>
+    ${d.prs?.length ? `<div class="card p0" id="prq"><h2 style="padding:14px 16px 0">${t('purchase_requests')} <span class="chip orange">${d.prs.length}</span></h2>${table(d.prs, [{ label: '#', fmt: (r) => `<b>PR-${r.number}</b>` }, { label: t('date'), k: 'date' },
+      { label: t('requester'), fmt: (r) => `<b>${esc(r.requester || '')}</b>` }, { label: t('site'), k: 'site_name' }, { label: t('description'), fmt: (r) => esc((r.summary || '').slice(0, 120)) }, { label: t('est_total'), cls: 'n', fmt: (r) => money(r.est_total) }], { onRow: true })}</div>` : ''}
     <div class="card p0"><h2 style="padding:14px 16px 0">${t('decided')}</h2>${table(d.done, cols(false))}</div>`;
+  if (d.prs?.length) bindRows($('#prq'), d.prs, (r) => (location.hash = 'procurement/pr/' + r.id));
   const decide = async (id, decision, note) => { await api('/approvals/' + id, { method: 'POST', body: { decision, note } }); toast(t('saved')); state.me.pending_approvals = Math.max(0, (state.me.pending_approvals || 1) - 1); approvals(main); };
   $$('[data-ok]', main).forEach((b) => (b.onclick = () => decide(b.dataset.ok, 'approve')));
   $$('[data-no]', main).forEach((b) => (b.onclick = () => modal({ title: t('cs_rejected'), fields: [{ name: 'note', label: t('reject_reason'), type: 'textarea', required: true }], onSubmit: (v) => decide(b.dataset.no, 'reject', v.note) })));

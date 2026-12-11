@@ -62,6 +62,7 @@ r.delete('/transactions/:id', h((req) => {
   if (!mayWrite(req.user, t)) fail(403, 'forbidden');
   if (t.source === 'payroll') fail(400, 'reopen the payroll run instead');
   if (t.source === 'claim') fail(400, 'tx_from_claim');
+  if (t.source === 'subclaim') fail(400, 'tx_from_subclaim');
   run('UPDATE maintenance SET transaction_id = NULL, cost = 0 WHERE transaction_id = ?', t.id);
   run('DELETE FROM transactions WHERE id = ?', t.id);
   audit(req.user.id, 'delete', 'transaction', t.id, `${t.kind} ${t.amount}`);

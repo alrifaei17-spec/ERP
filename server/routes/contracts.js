@@ -227,7 +227,10 @@ export function requestApproval(user, d) {
 r.get('/approvals', can('approvals'), h((req) => {
   const q = `SELECT x.*, u.name AS requester, d.name AS decider, p.name AS project_name, e.code AS equipment_code FROM expense_requests x
     LEFT JOIN users u ON u.id = x.requested_by LEFT JOIN users d ON d.id = x.decided_by LEFT JOIN projects p ON p.id = x.project_id LEFT JOIN equipment e ON e.id = x.equipment_id`;
-  return { threshold: approvalThreshold(), pending: all(`${q} WHERE x.status = 'pending' ORDER BY x.id`), done: all(`${q} WHERE x.status != 'pending' ORDER BY x.decided_at DESC LIMIT 100`) };
+  const prs = all(`SELECT r.*, u.name AS requester, (SELECT COALESCE(SUM(qty*est_price),0) FROM pr_lines WHERE pr_id = r.id) AS est_total,
+    (SELECT group_concat(description || ' ' || qty || ' ' || COALESCE(unit,''), '، ') FROM pr_lines WHERE pr_id = r.id) AS summary
+    FROM purchase_requests r LEFT JOIN users u ON u.id = r.requested_by WHERE r.status = 'pending' ORDER BY r.id`);
+  return { threshold: approvalThreshold(), pending: all(`${q} WHERE x.status = 'pending' ORDER BY x.id`), prs, done: all(`${q} WHERE x.status != 'pending' ORDER BY x.decided_at DESC LIMIT 100`) };
 }));
 r.get('/approvals/mine', h((req) => all("SELECT x.*, p.name AS project_name FROM expense_requests x LEFT JOIN projects p ON p.id = x.project_id WHERE requested_by = ? ORDER BY id DESC LIMIT 50", req.user.id)));
 r.post('/approvals/:id', can('approvals', 'w'), h((req) => {

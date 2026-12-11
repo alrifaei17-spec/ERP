@@ -139,6 +139,42 @@ CREATE TABLE IF NOT EXISTS expense_requests (
   project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE, wbs_id INTEGER, equipment_id INTEGER, status TEXT DEFAULT 'pending',
   requested_by INTEGER, decided_by INTEGER, decided_at TEXT, decision_note TEXT, transaction_id INTEGER,
   created_at TEXT DEFAULT (datetime('now')))`);
+// Procurement and stores: catalog, suppliers, purchase requests -> orders -> receipts, stock moves per site.
+db.exec(`CREATE TABLE IF NOT EXISTS items (
+  id INTEGER PRIMARY KEY, code TEXT, name TEXT NOT NULL, unit TEXT, category TEXT, min_qty REAL DEFAULT 0, notes TEXT, active INTEGER DEFAULT 1);
+CREATE TABLE IF NOT EXISTS suppliers (
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, category TEXT, phone TEXT, email TEXT, address TEXT, notes TEXT, active INTEGER DEFAULT 1);
+CREATE TABLE IF NOT EXISTS purchase_requests (
+  id INTEGER PRIMARY KEY, number INTEGER, project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL, site_type TEXT, site_ref TEXT, site_name TEXT,
+  date TEXT, needed_by TEXT, priority TEXT DEFAULT 'normal', status TEXT DEFAULT 'pending', notes TEXT, requested_by INTEGER,
+  decided_by INTEGER, decided_at TEXT, decision_note TEXT, created_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS pr_lines (
+  id INTEGER PRIMARY KEY, pr_id INTEGER NOT NULL REFERENCES purchase_requests(id) ON DELETE CASCADE, item_id INTEGER, description TEXT, qty REAL, unit TEXT, est_price REAL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS purchase_orders (
+  id INTEGER PRIMARY KEY, number INTEGER, pr_id INTEGER, supplier_id INTEGER REFERENCES suppliers(id), project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+  site_type TEXT, site_ref TEXT, site_name TEXT, date TEXT, expected_date TEXT, status TEXT DEFAULT 'sent', notes TEXT, created_by INTEGER,
+  created_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS po_lines (
+  id INTEGER PRIMARY KEY, po_id INTEGER NOT NULL REFERENCES purchase_orders(id) ON DELETE CASCADE, item_id INTEGER, description TEXT, qty REAL, unit TEXT,
+  price REAL DEFAULT 0, received_qty REAL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS stock_moves (
+  id INTEGER PRIMARY KEY, item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE, site_type TEXT NOT NULL, site_ref TEXT NOT NULL, site_name TEXT,
+  date TEXT NOT NULL, qty REAL NOT NULL, kind TEXT, unit_cost REAL DEFAULT 0, ref_type TEXT, ref_id INTEGER, project_id INTEGER, wbs_id INTEGER, note TEXT,
+  created_by INTEGER, created_at TEXT DEFAULT (datetime('now')));
+CREATE INDEX IF NOT EXISTS ix_stock_item ON stock_moves(item_id, site_type, site_ref);
+CREATE TABLE IF NOT EXISTS subcontractors (
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, trade TEXT, phone TEXT, email TEXT, address TEXT, notes TEXT, active INTEGER DEFAULT 1);
+CREATE TABLE IF NOT EXISTS subcontracts (
+  id INTEGER PRIMARY KEY, subcontractor_id INTEGER NOT NULL REFERENCES subcontractors(id) ON DELETE CASCADE, project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE,
+  title TEXT NOT NULL, scope TEXT, value REAL DEFAULT 0, retention_pct REAL DEFAULT 5, start_date TEXT, end_date TEXT, status TEXT DEFAULT 'active',
+  wbs_id INTEGER, created_by INTEGER, created_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS sub_claims (
+  id INTEGER PRIMARY KEY, subcontract_id INTEGER NOT NULL REFERENCES subcontracts(id) ON DELETE CASCADE, number INTEGER, date TEXT, progress_pct REAL,
+  gross REAL DEFAULT 0, retention REAL DEFAULT 0, other_deductions REAL DEFAULT 0, net REAL DEFAULT 0, status TEXT DEFAULT 'pending',
+  paid_date TEXT, transaction_id INTEGER, notes TEXT, created_by INTEGER, created_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS sub_ratings (
+  id INTEGER PRIMARY KEY, subcontractor_id INTEGER NOT NULL REFERENCES subcontractors(id) ON DELETE CASCADE, subcontract_id INTEGER,
+  date TEXT, quality INTEGER, time INTEGER, safety INTEGER, comment TEXT, created_by INTEGER, created_at TEXT DEFAULT (datetime('now')))`);
 db.exec(`CREATE TABLE IF NOT EXISTS project_files (
   id INTEGER PRIMARY KEY, project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE, filename TEXT NOT NULL,
   original_name TEXT, kind TEXT, uploaded_by INTEGER, created_at TEXT DEFAULT (datetime('now')))`);
@@ -153,14 +189,14 @@ export function tx(fn) {
 }
 
 // Default role permissions: r = read, w = read + write. Editable by admin in settings.
-export const MODULES = ['dashboard', 'projects', 'equipment', 'accounting', 'payroll', 'reports', 'notices', 'attendance', 'contracts', 'approvals', 'users', 'settings'];
+export const MODULES = ['dashboard', 'projects', 'equipment', 'accounting', 'payroll', 'reports', 'notices', 'attendance', 'contracts', 'approvals', 'procurement', 'subcontracts', 'users', 'settings'];
 export const DEFAULT_ROLES = {
-  admin:      { dashboard: 'w', projects: 'w', equipment: 'w', accounting: 'w', payroll: 'w', reports: 'w', notices: 'w', attendance: 'w', contracts: 'w', approvals: 'w', users: 'w', settings: 'w' },
-  manager:    { dashboard: 'r', projects: 'w', equipment: 'r', accounting: 'r', reports: 'w', notices: 'w', attendance: 'w', contracts: 'w', approvals: 'w' },
-  accountant: { dashboard: 'r', projects: 'r', equipment: 'r', accounting: 'w', payroll: 'w', reports: 'r', notices: 'r', attendance: 'w', contracts: 'w' },
-  engineer:   { projects: 'r', reports: 'w', notices: 'r', attendance: 'r' },
-  fleet:      { dashboard: 'r', projects: 'r', equipment: 'w', notices: 'r', attendance: 'r' },
-  viewer:     { dashboard: 'r', projects: 'r', equipment: 'r', accounting: 'r', reports: 'r', notices: 'r', attendance: 'r', contracts: 'r' },
+  admin:      { dashboard: 'w', projects: 'w', equipment: 'w', accounting: 'w', payroll: 'w', reports: 'w', notices: 'w', attendance: 'w', contracts: 'w', approvals: 'w', procurement: 'w', subcontracts: 'w', users: 'w', settings: 'w' },
+  manager:    { dashboard: 'r', projects: 'w', equipment: 'r', accounting: 'r', reports: 'w', notices: 'w', attendance: 'w', contracts: 'w', approvals: 'w', procurement: 'w', subcontracts: 'w' },
+  accountant: { dashboard: 'r', projects: 'r', equipment: 'r', accounting: 'w', payroll: 'w', reports: 'r', notices: 'r', attendance: 'w', contracts: 'w', procurement: 'w', subcontracts: 'w' },
+  engineer:   { projects: 'r', reports: 'w', notices: 'r', attendance: 'r', procurement: 'r' },
+  fleet:      { dashboard: 'r', projects: 'r', equipment: 'w', notices: 'r', attendance: 'r', procurement: 'r' },
+  viewer:     { dashboard: 'r', projects: 'r', equipment: 'r', accounting: 'r', reports: 'r', notices: 'r', attendance: 'r', contracts: 'r', procurement: 'r', subcontracts: 'r' },
 };
 // Roles whose project access is limited to projects they are assigned to.
 export const SCOPED_ROLES = ['engineer'];
@@ -174,7 +210,7 @@ export function setSetting(key, value) {
   run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, JSON.stringify(value));
 }
 // Modules added after the first release: roles saved earlier get their default level.
-const NEW_MODULES = ['attendance', 'contracts', 'approvals'];
+const NEW_MODULES = ['attendance', 'contracts', 'approvals', 'procurement', 'subcontracts'];
 export const rolePerms = () => {
   const saved = getSetting('roles') || {};
   const out = { ...DEFAULT_ROLES, ...saved };

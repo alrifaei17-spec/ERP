@@ -221,3 +221,16 @@ table.kv td.n{text-align:end;font-variant-numeric:tabular-nums;white-space:nowra
 .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
 @media (max-width:900px){.grid2{grid-template-columns:1fr}}
 .nav a .badge{margin-inline-start:auto;background:var(--acc);color:#fff;border-radius:10px;font-size:11.5px;padding:1px 7px;font-weight:700}
+
+table.lines{width:100%;border-collapse:collapse;margin-bottom:8px}
+table.lines th{font-size:12.5px;color:var(--mute);text-align:start;padding:4px}
+table.lines td{padding:4px}
+table.lines input{width:100%}
+.stars{color:#f59e0b;letter-spacing:1px;font-size:15px}
+@media (max-width:700px){
+  table.lines thead{display:none}
+  table.lines tr{display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:6px;padding:8px 0;border-bottom:1px solid var(--line)}
+  table.lines td{padding:0}
+  table.lines td:first-child{grid-column:1/-1}
+  table.lines input{min-width:0!important;width:100%!important}
+}

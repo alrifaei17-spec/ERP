@@ -2,7 +2,7 @@
 import { t } from './i18n.js';
 import { $, esc, api, money, short, pct, icon, chart, C, monthNames, progressCell, chip, table, bindRows, can, fdt, state } from './core.js';
 
-const AL = { late: ['al_late', 'orange'], overdue: ['al_overdue', 'red'], service: ['al_service', 'yellow'], service_overdue: ['al_service_overdue', 'red'], broken: ['al_broken', 'red'], issue: ['al_issue', 'blue'], claim_overdue: ['al_claim_overdue', 'red'], approvals: ['al_approvals', 'orange'] };
+const AL = { late: ['al_late', 'orange'], overdue: ['al_overdue', 'red'], service: ['al_service', 'yellow'], service_overdue: ['al_service_overdue', 'red'], broken: ['al_broken', 'red'], issue: ['al_issue', 'blue'], claim_overdue: ['al_claim_overdue', 'red'], approvals: ['al_approvals', 'orange'], low_stock: ['al_low_stock', 'yellow'] };
 
 export async function dashboard(main) {
   const d = await api('/dashboard');

@@ -141,6 +141,7 @@ export function printDoc(title, bodyHtml, { subtitle = '' } = {}) {
 
 // ---- icons (inline SVG, stroke style) ----
 const P = {
+  cart: 'M3 4h2l2.4 11h11l2-8H6.2M9 20a1 1 0 1 0 0 .01M18 20a1 1 0 1 0 0 .01', hat: 'M3 18h18M5 18v-3a7 7 0 0 1 14 0v3M10 8V5h4v3M12 5v4',
   cert: 'M6 2h9l5 5v15H6zM14 2v6h6M9 13h8M9 17h5', check: 'M9 12l2 2 4-4M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20',
   pin: 'M12 21s-7-6.5-7-12a7 7 0 0 1 14 0c0 5.5-7 12-7 12zM12 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4', clock: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20M12 6v6l4 2',
   dash: 'M3 13h8V3H3zm10 8h8V11h-8zM3 21h8v-6H3zm10-18v6h8V3z',
