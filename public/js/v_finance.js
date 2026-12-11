@@ -1,6 +1,6 @@
 // Accounting ledger, profit & loss, employees and payroll.
 import { t } from './i18n.js';
-import { $, $$, esc, api, money, short, pct, icon, chip, table, bindRows, modal, confirmDel, toast, can, today, projectsList, chart, C, monthNames, printDoc, sgn, state } from './core.js';
+import { $, $$, esc, api, money, short, pct, icon, chip, table, bindRows, modal, confirmDel, toast, can, today, projectsList, chart, C, monthNames, printDoc, sgn, state, usersList } from './core.js';
 import { ledger } from './ledger.js';
 
 export async function accounting(main) {
@@ -61,11 +61,13 @@ export async function payroll(main, [tab, rid]) {
   }
   const emps = await api('/employees');
   const projects = await projectsList();
+  const users = await usersList(true);
   const fields = [
     { name: 'name', label: t('name'), required: true }, { name: 'job_title', label: t('job_title') }, { name: 'department', label: t('department') },
     { name: 'phone', label: t('phone') }, { name: 'email', label: t('email'), type: 'email' }, { name: 'national_id', label: t('national_id') },
     { name: 'base_salary', label: t('base_salary'), type: 'number' }, { name: 'allowances', label: t('allowances'), type: 'number' }, { name: 'hire_date', label: t('hire_date'), type: 'date' },
     { name: 'site', label: t('site'), type: 'select', blank: false, options: [...(state.me.lists?.locations || []).map((l) => ['l:' + l, `${l}`]), ...projects.filter((p) => p.status !== 'completed').map((p) => ['p:' + p.id, `${t('project')}: ${p.name}`])] },
+    { name: 'user_id', label: t('sys_account'), type: 'select', options: users.filter((u) => u.active).map((u) => [u.id, u.name]) },
     { name: 'status', label: t('status'), type: 'select', blank: false, options: [['active', t('emp_active')], ['inactive', t('inactive')]] }, { name: 'notes', label: t('notes'), type: 'textarea' }];
   const act = emps.filter((e) => e.status === 'active');
   const enc = (e) => ({ ...e, site: e.project_id ? 'p:' + e.project_id : 'l:' + (e.work_location || state.me.lists?.locations?.[0] || '') });

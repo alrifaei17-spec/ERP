@@ -198,3 +198,15 @@ input[type=checkbox]{width:18px;height:18px;min-height:0}
   table.stack td:empty{display:none}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* attendance */
+.att-card { text-align: center; padding: 26px 16px; }
+.att-clock { font-size: 44px; font-weight: 700; letter-spacing: 1px; direction: ltr; }
+.att-state { font-size: 16px; margin: 14px 0; display: flex; gap: 6px; justify-content: center; align-items: center; flex-wrap: wrap; }
+.att-state.in { color: #15803d; }
+.att-state svg { width: 18px; height: 18px; }
+.att-btn { min-width: 240px; min-height: 64px; font-size: 19px; border-radius: 40px; margin: 8px auto; justify-content: center; }
+.att-btn.out { background: #c62828; border-color: #c62828; }
+.att-btn svg { width: 22px; height: 22px; }
+.geomap { height: 360px; border-radius: 10px; border: 1px solid var(--line, #e5e7eb); background: #eef2f7; }
+@media (max-width: 700px) { .geomap { height: 280px; } .att-btn { width: 100%; } }

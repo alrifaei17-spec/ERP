@@ -83,7 +83,7 @@ r.get('/pnl', can('accounting'), h((req) => {
 }));
 
 // ---- employees ----
-const EF = ['name', 'job_title', 'department', 'phone', 'email', 'base_salary', 'allowances', 'hire_date', 'status', 'project_id', 'work_location', 'national_id', 'notes'];
+const EF = ['name', 'job_title', 'department', 'phone', 'email', 'base_salary', 'allowances', 'hire_date', 'status', 'project_id', 'work_location', 'national_id', 'notes', 'user_id'];
 r.get('/employees', can('payroll'), h(() => all('SELECT e.*, p.name AS project_name FROM employees e LEFT JOIN projects p ON p.id = e.project_id ORDER BY e.name')));
 r.post('/employees', can('payroll', 'w'), h((req) => {
   const d = pick(req.body, EF);

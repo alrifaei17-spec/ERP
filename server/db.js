@@ -102,6 +102,19 @@ addCol('equipment_moves', 'to_type', 'TEXT');
 addCol('equipment_moves', 'to_party', 'TEXT');
 addCol('employees', 'work_location', 'TEXT');
 addCol('notices', 'channels', 'TEXT');
+addCol('projects', 'geo_lat', 'REAL');
+addCol('projects', 'geo_lng', 'REAL');
+addCol('projects', 'geo_radius', 'REAL');
+addCol('employees', 'user_id', 'INTEGER');
+db.exec(`CREATE TABLE IF NOT EXISTS attendance (
+  id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, employee_id INTEGER,
+  site_type TEXT NOT NULL, site_ref TEXT NOT NULL, site_name TEXT, date TEXT NOT NULL,
+  check_in TEXT, in_lat REAL, in_lng REAL, in_dist REAL, in_acc REAL,
+  check_out TEXT, out_lat REAL, out_lng REAL, out_dist REAL, out_acc REAL, note TEXT);
+CREATE INDEX IF NOT EXISTS ix_att_date ON attendance(date);
+CREATE TABLE IF NOT EXISTS attendance_rejects (
+  id INTEGER PRIMARY KEY, user_id INTEGER, site_name TEXT, lat REAL, lng REAL, dist REAL, acc REAL, reason TEXT,
+  created_at TEXT DEFAULT (datetime('now')))`);
 db.exec(`CREATE TABLE IF NOT EXISTS project_files (
   id INTEGER PRIMARY KEY, project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE, filename TEXT NOT NULL,
   original_name TEXT, kind TEXT, uploaded_by INTEGER, created_at TEXT DEFAULT (datetime('now')))`);
@@ -116,14 +129,14 @@ export function tx(fn) {
 }
 
 // Default role permissions: r = read, w = read + write. Editable by admin in settings.
-export const MODULES = ['dashboard', 'projects', 'equipment', 'accounting', 'payroll', 'reports', 'notices', 'users', 'settings'];
+export const MODULES = ['dashboard', 'projects', 'equipment', 'accounting', 'payroll', 'reports', 'notices', 'attendance', 'users', 'settings'];
 export const DEFAULT_ROLES = {
-  admin:      { dashboard: 'w', projects: 'w', equipment: 'w', accounting: 'w', payroll: 'w', reports: 'w', notices: 'w', users: 'w', settings: 'w' },
-  manager:    { dashboard: 'r', projects: 'w', equipment: 'r', accounting: 'r', reports: 'w', notices: 'w' },
-  accountant: { dashboard: 'r', projects: 'r', equipment: 'r', accounting: 'w', payroll: 'w', reports: 'r', notices: 'r' },
-  engineer:   { projects: 'r', reports: 'w', notices: 'r' },
-  fleet:      { dashboard: 'r', projects: 'r', equipment: 'w', notices: 'r' },
-  viewer:     { dashboard: 'r', projects: 'r', equipment: 'r', accounting: 'r', reports: 'r', notices: 'r' },
+  admin:      { dashboard: 'w', projects: 'w', equipment: 'w', accounting: 'w', payroll: 'w', reports: 'w', notices: 'w', attendance: 'w', users: 'w', settings: 'w' },
+  manager:    { dashboard: 'r', projects: 'w', equipment: 'r', accounting: 'r', reports: 'w', notices: 'w', attendance: 'w' },
+  accountant: { dashboard: 'r', projects: 'r', equipment: 'r', accounting: 'w', payroll: 'w', reports: 'r', notices: 'r', attendance: 'w' },
+  engineer:   { projects: 'r', reports: 'w', notices: 'r', attendance: 'r' },
+  fleet:      { dashboard: 'r', projects: 'r', equipment: 'w', notices: 'r', attendance: 'r' },
+  viewer:     { dashboard: 'r', projects: 'r', equipment: 'r', accounting: 'r', reports: 'r', notices: 'r', attendance: 'r' },
 };
 // Roles whose project access is limited to projects they are assigned to.
 export const SCOPED_ROLES = ['engineer'];
@@ -136,7 +149,13 @@ export function getSetting(key, fallback = null) {
 export function setSetting(key, value) {
   run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, JSON.stringify(value));
 }
-export const rolePerms = () => ({ ...DEFAULT_ROLES, ...(getSetting('roles') || {}) });
+export const rolePerms = () => {
+  const saved = getSetting('roles') || {};
+  const out = { ...DEFAULT_ROLES, ...saved };
+  // Roles saved before a module existed get that module's default level.
+  for (const [k, v] of Object.entries(saved)) if (DEFAULT_ROLES[k]) for (const m of ['attendance']) if (!(m in v) && DEFAULT_ROLES[k][m]) out[k] = { ...out[k], [m]: DEFAULT_ROLES[k][m] };
+  return out;
+};
 
 // First run: create the admin account from env (or defaults shown in the README).
 if (!get('SELECT id FROM users LIMIT 1')) {

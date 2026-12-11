@@ -1,4 +1,5 @@
 // Projects: list, create, and the project file (overview, scope, WBS, Gantt, finance, reports, log, team).
+import { geoEditor } from './v_attendance.js';
 import { t, getLang } from './i18n.js';
 import { $, $$, esc, api, money, short, pct, icon, chip, table, bindRows, modal, confirmDel, toast, can, state, today, addDays, usersList, projectsList, progressCell, bar, chart, C, monthNames, printDoc, STATUS_P, fdt, sgn, img, num } from './core.js';
 import { ledger } from './ledger.js';
@@ -240,10 +241,14 @@ async function finance(el, d, reload) {
 async function dailyTab(el, d) { await reportList(el, { project_id: d.project.id }); }
 
 async function team(el, d, reload) {
+  const canGeo = state.me.role === 'admin' || d.project.manager_id === state.me.id || can('projects', 'w');
   const users = can('users') ? await usersList(true) : null;
   el.innerHTML = `<div class="card"><h2>${t('members')}</h2><p class="muted">${t('engineer_note')}</p>
     ${d.members.length ? d.members.map((u) => `<span class="chip blue" style="margin:3px">${esc(u.name)} · ${esc(t('r_' + u.role))}</span>`).join('') : `<p class="muted">${t('nothing')}</p>`}
-    ${can('projects', 'w') && users ? `<div style="margin-top:14px"><button class="btn p" id="em">${t('edit')}</button></div>` : ''}</div>`;
+    ${can('projects', 'w') && users ? `<div style="margin-top:14px"><button class="btn p" id="em">${t('edit')}</button></div>` : ''}</div>
+    <div class="card"><h2>${t('att_geo_card')}</h2><p class="muted">${d.project.geo_lat != null ? `<span class="chip green">${t('att_set')}</span> ${t('radius')} ${d.project.geo_radius} ${getLang() === 'ar' ? 'م' : 'm'}` : `<span class="chip red">${t('att_unset')}</span>`}</p>
+    ${canGeo ? `<button class="btn" id="gs">${icon('pin')} ${t('att_set_site')}</button>` : ''}</div>`;
+  if ($('#gs')) $('#gs').onclick = () => geoEditor({ name: d.project.name, lat: d.project.geo_lat, lng: d.project.geo_lng, radius: d.project.geo_radius }, (v) => api('/geofences/project/' + d.project.id, { method: 'PUT', body: v }), reload);
   if ($('#em')) $('#em').onclick = () => modal({ title: t('members'), fields: [{ name: 'user_ids', label: t('users'), type: 'multiselect', full: true, options: users.filter((u) => u.active).map((u) => [u.id, `${u.name} (${t('r_' + u.role)})`]), value: d.members.map((m) => m.id) }],
     onSubmit: async (v) => { await api(`/projects/${d.project.id}/members`, { method: 'PUT', body: v }); toast(t('saved')); reload(); } });
 }

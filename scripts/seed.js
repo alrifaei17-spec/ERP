@@ -151,6 +151,20 @@ tx(() => {
     }
   }
 
+  // Attendance: work-site circles for the active projects and the HQ, and the engineers' employee records linked to their accounts.
+  const geo = [[33.2797, 44.3786], [33.3406, 44.4009], [32.6160, 44.0249], [33.3000, 44.3500], [33.2500, 44.4000]];
+  P.forEach((p, i) => { if (p.status !== 'completed') run('UPDATE projects SET geo_lat = ?, geo_lng = ?, geo_radius = ? WHERE id = ?', geo[i % geo.length][0], geo[i % geo.length][1], 300, p.id); });
+  setSetting('site_geo', { 'مقر الشركة': { lat: 33.3128, lng: 44.3615, radius: 150 } });
+  for (const [k, name, job] of [['eng1', 'م. علي حسين', 'مهندس موقع'], ['eng2', 'م. زينب محمد', 'مهندس موقع']]) {
+    const pid = P.find((p) => p.eng === k && p.status === 'active')?.id;
+    run("INSERT INTO employees(name,job_title,department,base_salary,allowances,status,project_id,user_id) VALUES(?,?,?,?,?,'active',?,?)", name, job, 'الهندسة', 1_500_000, 225_000, pid, U[k]);
+  }
+  const accEmp = Number(run("INSERT INTO employees(name,job_title,department,base_salary,allowances,status,work_location,user_id) VALUES(?,?,?,?,?,'active',?,?)", 'سارة علي', 'محاسبة', 'الحسابات', 1_200_000, 180_000, 'مقر الشركة', U.accountant).lastInsertRowid);
+  for (let d = 6; d >= 1; d--) {
+    const date = addDays(today, -d);
+    run("INSERT INTO attendance(user_id,employee_id,site_type,site_ref,site_name,date,check_in,in_lat,in_lng,in_dist,in_acc,check_out,out_lat,out_lng,out_dist,out_acc) VALUES(?,?,'location','مقر الشركة','مقر الشركة',?,?,33.3129,44.3616,14,12,?,33.3128,44.3615,6,10)", U.accountant, accEmp, date, `${date} 08:0${d}:00`, `${date} 16:1${d}:00`);
+  }
+
   run('INSERT INTO notices(title,body,priority,created_by) VALUES(?,?,?,?)', 'اجتماع شهري لمدراء المشاريع', 'يوم الأحد الساعة 10 صباحًا في المقر. يرجى تجهيز تقرير الإنجاز.', 'normal', 1);
   run('INSERT INTO notices(title,body,project_id,priority,created_by) VALUES(?,?,?,?,?)', 'تعليمات السلامة', 'الالتزام بلبس الخوذة والحزام في كل الأوقات. أي مخالفة تُسجّل.', P[0].id, 'high', U.manager);
 });

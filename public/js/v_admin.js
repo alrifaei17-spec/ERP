@@ -69,7 +69,7 @@ export async function settings(main) {
         <label class="f" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" name="show_logo" ${tp.show_logo !== false ? 'checked' : ''}> ${t('show_logo')}</label></div>
         <div style="display:flex;gap:8px;margin-top:14px"><button class="btn p">${t('save')}</button><button type="button" class="btn" id="pv">${t('preview')}</button></div></form>
       <div class="card"><h2>${t('lists')}</h2>
-        <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn" id="l1">${t('manage_cats')} (${(s.lists?.equipment_categories || []).length})</button><button type="button" class="btn" id="l2">${t('company_locations')} (${(s.lists?.locations || []).length})</button></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn" id="l1">${t('manage_cats')} (${(s.lists?.equipment_categories || []).length})</button><button type="button" class="btn" id="l2">${t('company_locations')} (${(s.lists?.locations || []).length})</button><a class="btn" href="#attendance/sites">${icon('pin')} ${t('att_sites')}</a></div>
         <p class="small muted">${t('locations_help')}</p></div>
     </div></div>
   <h2 style="margin-top:22px">${t('notif_channels')}</h2>

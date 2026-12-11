@@ -14,7 +14,7 @@ export async function api(path, { method = 'GET', body, form } = {}) {
   const res = await fetch('/api' + path, { method, headers, body: payload });
   if (res.status === 401 && path !== '/auth/login') { logout(); throw new Error('unauthorized'); }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || res.statusText);
+  if (!res.ok) { const e = new Error(data.error || res.statusText); e.data = data; throw e; }
   return data;
 }
 export function logout() { localStorage.removeItem('token'); state.token = null; location.hash = ''; location.reload(); }
@@ -141,6 +141,7 @@ export function printDoc(title, bodyHtml, { subtitle = '' } = {}) {
 
 // ---- icons (inline SVG, stroke style) ----
 const P = {
+  pin: 'M12 21s-7-6.5-7-12a7 7 0 0 1 14 0c0 5.5-7 12-7 12zM12 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4', clock: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20M12 6v6l4 2',
   dash: 'M3 13h8V3H3zm10 8h8V11h-8zM3 21h8v-6H3zm10-18v6h8V3z',
   proj: 'M3 21h18M5 21V7l7-4 7 4v14M9 9h1m4 0h1M9 13h1m4 0h1M9 17h1m4 0h1',
   eq: 'M2 17h11V9H7l-3 4H2zM13 12h5l3 3v2h-8M6 17a2 2 0 1 0 0 .01M17 17a2 2 0 1 0 0 .01M8 9V5h4',

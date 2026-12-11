@@ -17,7 +17,7 @@ export const h = (fn) => async (req, res) => {
   try { const r = await fn(req, res); if (r !== undefined && !res.headersSent) res.json(r); }
   catch (e) {
     console.error(e);
-    if (!res.headersSent) res.status(e.status || (/constraint|required|invalid/i.test(e.message) ? 400 : 500)).json({ error: e.message });
+    if (!res.headersSent) res.status(e.status || (/constraint|required|invalid/i.test(e.message) ? 400 : 500)).json({ error: e.message, ...(e.extra || {}) });
   }
 };
 export const fail = (status, msg) => { const e = new Error(msg); e.status = status; throw e; };

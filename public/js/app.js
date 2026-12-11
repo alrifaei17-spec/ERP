@@ -5,12 +5,12 @@ import * as V from './views.js';
 
 const NAV = [
   ['sec_main'], ['dashboard', 'dash', 'dashboard', 'dashboard'],
-  ['sec_ops'], ['projects', 'proj', 'projects', 'projects'], ['equipment', 'eq', 'equipment', 'equipment'], ['daily', 'daily', 'daily', 'reports'], ['consolidated', 'cons', 'consolidated', 'reports'], ['notices', 'notice', 'notices', 'notices'],
+  ['sec_ops'], ['projects', 'proj', 'projects', 'projects'], ['equipment', 'eq', 'equipment', 'equipment'], ['daily', 'daily', 'daily', 'reports'], ['consolidated', 'cons', 'consolidated', 'reports'], ['notices', 'notice', 'notices', 'notices'], ['attendance', 'clock', 'attendance', 'attendance'],
   ['sec_fin'], ['accounting', 'money', 'accounting', 'accounting'], ['pnl', 'chart', 'pnl', 'accounting'], ['payroll', 'people', 'payroll', 'payroll'],
   ['sec_admin'], ['users', 'users', 'users', 'users'], ['settings', 'gear', 'settings', 'settings'],
 ];
 const ROUTES = {
-  dashboard: V.dashboard, projects: V.projects, equipment: V.equipment, daily: V.daily, consolidated: V.consolidated, notices: V.notices,
+  dashboard: V.dashboard, projects: V.projects, equipment: V.equipment, daily: V.daily, consolidated: V.consolidated, notices: V.notices, attendance: V.attendance,
   accounting: V.accounting, pnl: V.pnl, payroll: V.payroll, users: V.users, settings: V.settings,
 };
 
