@@ -13,6 +13,9 @@ import { r as attendance } from './routes/attendance.js';
 import { r as contracts } from './routes/contracts.js';
 import { r as procurement } from './routes/procurement.js';
 import { r as subcontracts } from './routes/subcontracts.js';
+import { r as fleet, gpsPing } from './routes/fleet.js';
+import { r as documents } from './routes/documents.js';
+import { startJobs } from './jobs.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const app = express();
@@ -28,7 +31,10 @@ app.use((req, res, next) => {
 app.get('/api/public/info', (req, res) => { const c = getSetting('company', {}); res.json({ name: c.name, name_en: c.name_en, color: c.color }); });
 app.get('/api/health', (req, res) => res.json({ ok: true }));
 
-app.use('/api', core, projects, equipment, finance, reports, attendance, contracts, procurement, subcontracts);
+// GPS trackers post positions here with the key from settings (no user login).
+app.all('/api/gps/ping', express.urlencoded({ extended: false }), gpsPing);
+
+app.use('/api', core, projects, equipment, finance, reports, attendance, contracts, procurement, subcontracts, fleet, documents);
 app.use('/api', (req, res) => res.status(404).json({ error: 'not found' }));
 
 // Uploaded photos and logo: signed-in users only (token in header or ?token= for <img>).
@@ -41,3 +47,4 @@ app.get(/^\/(?!api|uploads).*/, (req, res) => res.sendFile(path.join(root, 'publ
 
 const port = Number(process.env.PORT || 3000);
 app.listen(port, () => console.log(`ERP running at http://localhost:${port}`));
+startJobs();

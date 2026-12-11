@@ -60,7 +60,7 @@ export async function contractTab(el, d, reload) {
       ${w ? `<button class="btn sm" id="terms">${t('contract_terms')}</button><button class="btn p" id="nc">${icon('plus')} ${t('new_claim')}</button>` : ''}</div></div>
     <div class="card p0" id="ct">${table(c.claims, claimCols(false), { onRow: true, empty: t('no_claims') })}</div>
     <div class="card"><div class="ph" style="margin:0"><h2 class="grow" style="margin:0">${t('change_orders')}</h2>${w ? `<button class="btn p" id="nco">${icon('plus')} ${t('new_co')}</button>` : ''}</div></div>
-    <div class="card p0" id="cot">${table(c.change_orders, [...coCols(false), { label: '', fmt: (x) => w && x.status !== 'approved' && x.status !== 'rejected' ? `<button class="btn sm" data-co="${x.id}">${t('actions')}</button>` : '' }], { empty: t('no_cos') })}</div>`;
+    <div class="card p0" id="cot">${table(c.change_orders, [...coCols(false), { label: '', fmt: (x) => w && x.status !== 'approved' && x.status !== 'rejected' ? `<button class="btn sm" data-co="${x.id}">${t('co_manage')}</button>` : '' }], { empty: t('no_cos') })}</div>`;
   bindRows($('#ct'), c.claims, (x) => (location.hash = 'claims/' + x.id));
   if (!w) return;
   $('#terms').onclick = () => modal({ title: t('contract_terms'), values: c.project, fields: [

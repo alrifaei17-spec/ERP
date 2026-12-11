@@ -6,7 +6,7 @@ import { todayStr } from '../calc.js';
 import { pick, insertSql, updateSql, h, fail } from '../util.js';
 
 export const r = Router();
-const EF = ['code', 'name', 'category', 'make', 'model', 'year', 'plate', 'serial', 'status', 'ownership', 'current_project_id', 'current_location', 'operator', 'purchase_date', 'purchase_cost', 'daily_rate', 'meter_hours', 'next_service_date', 'next_service_hours', 'notes', 'assignment', 'assigned_party'];
+const EF = ['code', 'name', 'category', 'make', 'model', 'year', 'plate', 'serial', 'status', 'ownership', 'current_project_id', 'current_location', 'operator', 'purchase_date', 'purchase_cost', 'daily_rate', 'meter_hours', 'next_service_date', 'next_service_hours', 'notes', 'assignment', 'assigned_party', 'fuel_rate', 'service_interval_hours', 'service_interval_days', 'gps_device'];
 const MF = ['date', 'type', 'description', 'parts', 'cost', 'meter_hours', 'performed_by', 'downtime_days', 'downtime_unit', 'next_date'];
 
 // Where a machine works: a project, one of the company's own locations, or an external party (rented / lent out).
@@ -103,6 +103,12 @@ r.post('/equipment/:id/maintenance', can('equipment', 'w'), h((req) => {
     const id = Number(run(s, ...p).lastInsertRowid);
     const upd = {};
     if (d.next_date) upd.next_service_date = d.next_date;
+    // Preventive service restarts the interval: next service by hours and by date from this one.
+    if (d.type === 'preventive') {
+      const hrs = Number(d.meter_hours) || Number(e.meter_hours) || 0;
+      if (e.service_interval_hours) upd.next_service_hours = hrs + Number(e.service_interval_hours);
+      if (e.service_interval_days && !d.next_date) { const nd = new Date(d.date + 'T00:00:00Z'); nd.setUTCDate(nd.getUTCDate() + Number(e.service_interval_days)); upd.next_service_date = nd.toISOString().slice(0, 10); }
+    }
     if (d.meter_hours && Number(d.meter_hours) > Number(e.meter_hours || 0)) upd.meter_hours = Number(d.meter_hours);
     if (req.body.set_status) upd.status = req.body.set_status;
     if (Object.keys(upd).length) { const [s2, p2] = updateSql('equipment', upd, e.id); run(s2, ...p2); }

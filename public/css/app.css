@@ -234,3 +234,4 @@ table.lines input{width:100%}
   table.lines td:first-child{grid-column:1/-1}
   table.lines input{min-width:0!important;width:100%!important}
 }
+.kv dd svg,.kv dt svg{width:15px;height:15px;vertical-align:-3px}

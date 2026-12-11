@@ -127,7 +127,7 @@ async function sites(el) {
 
 // ---- map editor: click the map (or use your location) to drop the pin, then set the radius ----
 let leafletP;
-function loadLeaflet() {
+export function loadLeaflet() {
   if (window.L) return Promise.resolve(window.L);
   return (leafletP ||= new Promise((res, rej) => {
     const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/vendor/leaflet/leaflet.css'; document.head.append(css);

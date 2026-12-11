@@ -4,6 +4,8 @@
 import bcrypt from 'bcryptjs';
 import { all, get, run, tx, setSetting, getSetting } from '../server/db.js';
 import { projectCalc } from '../server/calc.js';
+import { fuelAnalysis } from '../server/routes/fleet.js';
+const fuelFlags = (eid) => { for (const l of fuelAnalysis(eid).logs) run('UPDATE fuel_logs SET rate = ?, flag = ? WHERE id = ?', l.calc_rate, l.flag, l.id); };
 
 if (get('SELECT id FROM projects LIMIT 1')) { console.log('Database already has projects; seed skipped.'); process.exit(0); }
 
@@ -87,10 +89,22 @@ tx(() => {
       run('INSERT INTO maintenance(equipment_id,date,type,description,parts,cost,performed_by,downtime_days,transaction_id,created_by) VALUES(?,?,?,?,?,?,?,?,?,?)', id, d, type, desc, type === 'preventive' ? 'فلتر زيت، فلتر هواء، دهن محرك' : 'قطع غيار', cost, 'ورشة الشركة', between(0, 5), tid, U.fleet);
     }
     // monthly fuel + rental income for working machines
+    // Fuel: monthly fills with hour-meter readings (litres / hours ~ the machine's normal rate); one machine shows an abnormal fill.
+    const rate = between(8, 22), fills = [];
+    for (let m = 1; m <= now.getMonth() + 1; m++) { const d = `${Y}-${pad(m)}-${pad(between(1, 27))}`; if (d <= today) fills.push(d); }
+    const hrs = fills.map(() => between(90, 200));
+    let meter = (get('SELECT meter_hours FROM equipment WHERE id = ?', id).meter_hours) - hrs.reduce((a, b) => a + b, 0);
+    run('UPDATE equipment SET fuel_rate = ?, service_interval_hours = 250, service_interval_days = 90 WHERE id = ?', rate, id);
+    fills.forEach((d, k) => {
+      meter += hrs[k];
+      const abnormal = i === 2 && k === fills.length - 1;
+      const liters = Math.round(hrs[k] * rate * (abnormal ? 1.7 : 0.9 + rnd() * 0.2)), amount = liters * 750;
+      const tid = Number(run(`INSERT INTO transactions(kind,date,amount,category,description,equipment_id,project_id,party,source,created_by) VALUES('expense',?,?,?,?,?,?,?,'fuel',?)`, d, amount, 'وقود', `EQ-${pad(i + 1).padStart(3, '0')} - ${liters} لتر`, id, prj?.id ?? null, 'محطة وقود', U.fleet).lastInsertRowid);
+      run('INSERT INTO fuel_logs(equipment_id,date,liters,price,amount,meter_hours,source,filled_by,project_id,transaction_id,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?)', id, d, liters, 750, amount, meter, 'محطة وقود', ['عباس', 'كاظم', 'مصطفى', 'رعد', 'سجاد'][i % 5], prj?.id ?? null, tid, U.fleet);
+    });
     for (let m = 1; m <= now.getMonth() + 1; m++) {
       const d = `${Y}-${pad(m)}-${pad(between(1, 27))}`;
       if (d > today) continue;
-      run(`INSERT INTO transactions(kind,date,amount,category,description,equipment_id,project_id,created_by) VALUES('expense',?,?,?,?,?,?,?)`, d, between(8, 30) * 100_000, 'وقود', 'وقود شهري', id, prj?.id ?? null, U.fleet);
       if (i % 3 === 0) run(`INSERT INTO transactions(kind,date,amount,category,description,equipment_id,party,created_by) VALUES('income',?,?,?,?,?,?,?)`, d, between(20, 70) * 100_000, 'إيجار آليات', 'تأجير الآلية لجهة خارجية', id, 'شركة النخيل', U.accountant);
     }
   }
@@ -232,6 +246,22 @@ tx(() => {
   const c3 = sub(SC.as, A[1], 'فرش طبقة الإسفلت السطحية', 650_000_000, [20, 40]);
   for (const [sc, c, q, ti, sa, cm] of [[SC.el, c1, 4, 3, 5, 'شغل نظيف بس متأخر أسبوع'], [SC.el, c1, 5, 4, 4, ''], [SC.pl, c2, 3, 3, 4, 'يحتاج متابعة بالفحص'], [SC.as, c3, 5, 5, 4, 'ممتاز']])
     run('INSERT INTO sub_ratings(subcontractor_id,subcontract_id,date,quality,time,safety,comment,created_by) VALUES(?,?,?,?,?,?,?,?)', sc, c, addDays(today, -between(3, 40)), q, ti, sa, cm || null, U.manager);
+
+  // Fuel flags, documents with expiry dates, GPS positions.
+  for (const e of E) fuelFlags(e.id);
+  E.forEach((e, i) => {
+    const code = `EQ-${pad(i + 1).padStart(3, '0')}`;
+    run("INSERT INTO documents(owner_type,owner_id,kind,title,number,issuer,issue_date,expiry_date,created_by) VALUES('equipment',?,?,?,?,?,?,?,?)", String(e.id), 'registration', 'سنوية الآلية', `${between(100000, 999999)}`, 'مديرية المرور', addDays(today, -300 + i), addDays(today, i === 1 ? 12 : i === 4 ? -3 : between(40, 330)), U.fleet);
+    if (i % 2 === 0) run("INSERT INTO documents(owner_type,owner_id,kind,title,number,issuer,issue_date,expiry_date,created_by) VALUES('equipment',?,?,?,?,?,?,?,?)", String(e.id), 'insurance', 'تأمين الآلية', `INS-${code}`, 'شركة التأمين الوطنية', addDays(today, -200), addDays(today, i === 6 ? 20 : between(60, 300)), U.fleet);
+    if (e.prj) { const base = [[33.2797, 44.3786], [33.3406, 44.4009], [32.6160, 44.0249]][active.indexOf(e.prj) % 3]; run('UPDATE equipment SET gps_device = ?, gps_lat = ?, gps_lng = ?, gps_speed = ?, gps_at = ? WHERE id = ?', `86${between(1000000000000, 9999999999999)}`, base[0] + (rnd() - 0.5) * 0.004, base[1] + (rnd() - 0.5) * 0.004, i % 4 ? 0 : between(5, 30), `${today} 0${between(7, 9)}:${pad(between(10, 59))}:00`, e.id); }
+  });
+  for (const emp of all("SELECT id, name, job_title FROM employees WHERE job_title LIKE '%سائق%' OR job_title LIKE '%مشغل%' LIMIT 6"))
+    run("INSERT INTO documents(owner_type,owner_id,kind,title,number,issue_date,expiry_date,created_by) VALUES('employee',?,?,?,?,?,?,?)", String(emp.id), 'operator_license', 'إجازة سوق / تشغيل', `DL-${between(10000, 99999)}`, addDays(today, -700), addDays(today, between(-5, 400)), U.accountant);
+  run("INSERT INTO documents(owner_type,owner_id,kind,title,number,issuer,amount,issue_date,expiry_date,created_by) VALUES('project',?,?,?,?,?,?,?,?,?)", String(P[0].id), 'guarantee', 'خطاب ضمان حسن التنفيذ 5%', 'LG-2026-118', 'مصرف الرافدين', P[0].contract_value * 0.05, addDays(today, -260), addDays(today, 25), U.accountant);
+  run("INSERT INTO documents(owner_type,owner_id,kind,title,number,issuer,amount,issue_date,expiry_date,created_by) VALUES('project',?,?,?,?,?,?,?,?,?)", String(P[0].id), 'guarantee', 'خطاب ضمان السلفة التشغيلية', 'LG-2026-119', 'مصرف الرافدين', P[0].contract_value * 0.1, addDays(today, -260), addDays(today, 140), U.accountant);
+  run("INSERT INTO documents(owner_type,owner_id,kind,title,number,issuer,issue_date,created_by) VALUES('project',?,?,?,?,?,?,?)", String(P[0].id), 'contract', 'عقد المقاولة الأصلي', 'C-2026-044', 'هيئة الاستثمار', P[0].start, U.manager);
+  run("INSERT INTO documents(owner_type,owner_id,kind,title,number,issuer,issue_date,expiry_date,created_by) VALUES('company',NULL,?,?,?,?,?,?,?)", 'registration', 'هوية تصنيف المقاولين', 'CL-1-2219', 'وزارة التخطيط', addDays(today, -340), addDays(today, 26), 1);
+  setSetting('fleet', { fuel_tolerance: 30, gps_key: 'demo-gps-key-change-me' });
 
   // Attendance: work-site circles for the active projects and the HQ, and the engineers' employee records linked to their accounts.
   const geo = [[33.2797, 44.3786], [33.3406, 44.4009], [32.6160, 44.0249], [33.3000, 44.3500], [33.2500, 44.4000]];

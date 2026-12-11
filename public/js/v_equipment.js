@@ -1,8 +1,9 @@
 // Equipment fleet: list, machine file (info, P&L, maintenance, moves, ledger), reports.
 import { t } from './i18n.js';
-import { $, $$, esc, api, money, short, icon, chip, table, bindRows, modal, confirmDel, toast, can, today, projectsList, chart, C, printDoc, STATUS_E, sgn, num, state } from './core.js';
+import { $, $$, esc, api, money, short, icon, chip, table, bindRows, modal, confirmDel, toast, can, today, projectsList, chart, C, printDoc, STATUS_E, sgn, num, state, fdt } from './core.js';
 import { ledger } from './ledger.js';
 import { setTitle } from './app.js';
+import { fuelTab, docsPanel, fuelReport, fleetMap } from './v_fleet.js';
 
 const MT = ['preventive', 'corrective', 'breakdown', 'inspection'];
 const maintFields = (e, edit) => [
@@ -24,6 +25,8 @@ const eqFields = (projects, v = {}) => [
   { name: 'purchase_date', label: t('purchase_date'), type: 'date' }, { name: 'purchase_cost', label: t('purchase_cost'), type: 'number' },
   { name: 'daily_rate', label: t('daily_rate'), type: 'number' }, { name: 'meter_hours', label: t('meter_hours'), type: 'number' },
   { name: 'next_service_date', label: t('next_service'), type: 'date' }, { name: 'next_service_hours', label: t('next_service_hours'), type: 'number' },
+  { name: 'service_interval_hours', label: t('service_interval_hours'), type: 'number', help: t('service_interval_help') }, { name: 'service_interval_days', label: t('service_interval_days'), type: 'number' },
+  { name: 'fuel_rate', label: t('fuel_rate'), type: 'number', help: t('fuel_rate_help') }, { name: 'gps_device', label: t('gps_device'), help: t('gps_device_help') },
   { name: 'notes', label: t('notes'), type: 'textarea' },
 ];
 // Categories come from the editable list in Settings (plus the machine's current value, if it is not in the list).
@@ -47,6 +50,8 @@ function wirePlace(form) {
 const cleanPlace = (v) => { if (v.assignment !== 'project') v.current_project_id = null; if (v.assignment !== 'external') v.assigned_party = null; return v; };
 
 export async function equipment(main, [id, tab]) {
+  if (id === 'fuel') return fuelReport(main);
+  if (id === 'map') return fleetMap(main);
   if (id) return machine(main, Number(id), tab || 'maint');
   const list = await api('/equipment');
   const w = can('equipment', 'w');
@@ -55,7 +60,7 @@ export async function equipment(main, [id, tab]) {
   const inc = list.reduce((a, e) => a + e.income, 0), exp = list.reduce((a, e) => a + e.expense, 0);
   const count = (s) => list.filter((e) => e.status === s).length;
   main.innerHTML = `<div class="ph"><div class="grow"><h1>${t('equipment')}</h1><p class="muted">${list.length}</p></div>
-    ${can('settings', 'w') ? `<button class="btn" id="mc">${t('manage_cats')}</button>` : ''}<button class="btn" id="fr">${icon('print')} ${t('fleet_report')}</button>${w ? `<button class="btn p" id="ne">${icon('plus')} ${t('new_equipment')}</button>` : ''}</div>
+    ${can('settings', 'w') ? `<button class="btn" id="mc">${t('manage_cats')}</button>` : ''}<a class="btn" href="#equipment/map">${icon('pin')} ${t('fleet_map')}</a><a class="btn" href="#equipment/fuel">${t('fuel_report')}</a><button class="btn" id="fr">${icon('print')} ${t('fleet_report')}</button>${w ? `<button class="btn p" id="ne">${icon('plus')} ${t('new_equipment')}</button>` : ''}</div>
     <div class="kpis">
       <div class="kpi g"><span class="ic">${icon('eq')}</span><div><div class="l">${t('working')}</div><div class="v">${count('working')}</div></div></div>
       <div class="kpi o"><span class="ic">${icon('wrench')}</span><div><div class="l">${t('maintenance')} / ${t('broken')}</div><div class="v">${count('maintenance')} / ${count('broken')}</div></div></div>
@@ -105,8 +110,9 @@ async function machine(main, id, tab) {
     <div class="kpis">${k(t('incomes'), short(e.income))}${k(t('expenses'), short(e.expense), `${t('maintenance')}: ${short(e.maint_cost)} · ${t('fuel')}: ${short(e.fuel)}`)}${k(e.profit >= 0 ? t('profit') : t('loss'), short(e.profit), '', sgn(e.profit))}
     ${k(t('meter_hours'), num(e.meter_hours))}${k(t('next_service'), esc(e.next_service_date || '—'), e.next_service_hours ? `${num(e.next_service_hours)} h` : '', e.alerts.length ? 'neg' : '')}${k(t('purchase_cost'), short(e.purchase_cost), esc(e.purchase_date || ''))}</div>
     <div class="grid g32" style="margin-bottom:16px"><div class="card"><h2>${t('monthly_fin')}</h2><div class="chartbox sm"><canvas id="ec"></canvas></div></div>
-    <div class="card"><dl class="kv">${[[t('plate'), e.plate], [t('serial'), e.serial], [t('operator'), e.operator], [t('ownership'), t(e.ownership)], [t('daily_rate'), e.daily_rate ? money(e.daily_rate) : ''], [t('notes'), e.notes]].map(([a, b]) => `<dt>${a}</dt><dd>${esc(b || '—')}</dd>`).join('')}</dl></div></div>
-    <div class="tabs">${[['maint', 'maint_history'], ['moves', 'moves'], ['ledger', 'ledger']].map(([x, l]) => `<button data-t="${x}" class="${x === tab ? 'on' : ''}">${t(l)}</button>`).join('')}</div><div id="tb"></div>`;
+    <div class="card"><dl class="kv">${[[t('plate'), e.plate], [t('serial'), e.serial], [t('operator'), e.operator], [t('ownership'), t(e.ownership)], [t('daily_rate'), e.daily_rate ? money(e.daily_rate) : ''], [t('service_interval'), [e.service_interval_hours ? `${num(e.service_interval_hours)} ${t('hours')}` : '', e.service_interval_days ? `${e.service_interval_days} ${t('days')}` : ''].filter(Boolean).join(' / ')], [t('notes'), e.notes]].map(([a, b]) => `<dt>${a}</dt><dd>${esc(b || '—')}</dd>`).join('')}
+      ${e.gps_at ? `<dt>${t('gps_last')}</dt><dd><a href="https://www.openstreetmap.org/?mlat=${e.gps_lat}&mlon=${e.gps_lng}#map=16/${e.gps_lat}/${e.gps_lng}" target="_blank" rel="noopener">${icon('pin')} ${esc(fdt(e.gps_at))}</a>${e.gps_speed ? ` · ${num(e.gps_speed)} km/h` : ''}</dd>` : ''}</dl></div></div>
+    <div class="tabs">${[['maint', 'maint_history'], ['fuel', 'fuel'], ['docs', 'documents'], ['moves', 'moves'], ['ledger', 'ledger']].map(([x, l]) => `<button data-t="${x}" class="${x === tab ? 'on' : ''}">${t(l)}</button>`).join('')}</div><div id="tb"></div>`;
   $$('.tabs button').forEach((b) => (b.onclick = () => (location.hash = `equipment/${id}/${b.dataset.t}`)));
   chart($('#ec'), { type: 'bar', data: { labels: e.monthly.map((m) => m.ym), datasets: [{ label: t('incomes'), data: e.monthly.map((m) => m.income), backgroundColor: C.pri, borderRadius: 3 }, { label: t('expenses'), data: e.monthly.map((m) => m.expense), backgroundColor: C.acc, borderRadius: 3 }] }, options: { scales: { y: { ticks: { callback: (v) => short(v) } } } } });
   const reload = () => machine(main, id, tab);
@@ -129,6 +135,8 @@ async function machine(main, id, tab) {
   }
   const el = $('#tb');
   if (tab === 'moves') el.innerHTML = `<div class="card p0">${table(e.moves, [{ label: t('date'), k: 'date' }, { label: t('from'), k: 'from_text' }, { label: t('to'), fmt: (m) => esc(m.to_type === 'external' ? `${m.to_party || ''} (${t('external_party')})${m.to_location ? ' - ' + m.to_location : ''}` : (m.project_name || m.to_location || t('yard'))) }, { label: t('notes'), k: 'note' }, { label: t('by'), k: 'user_name' }])}</div>`;
+  else if (tab === 'fuel') await fuelTab(el, e, reload);
+  else if (tab === 'docs') await docsPanel(el, 'equipment', e.id, { canWrite: w });
   else if (tab === 'ledger') { el.innerHTML = '<div id="lg"></div>'; await ledger($('#lg'), { equipment_id: id, canWrite: w || can('accounting', 'w'), title: `${t('ledger')} - ${e.code}`, onChange: reload }); }
   else {
     el.innerHTML = `<div class="card p0">${table(e.maintenance, [

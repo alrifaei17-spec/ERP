@@ -1,6 +1,7 @@
 // Site daily reports (with photos), review, aggregated daily and weekly reports, dashboard.
 import { Router } from 'express';
 import { lowStock } from './procurement.js';
+import { expiringDocs } from './documents.js';
 import { all, get, run, audit } from '../db.js';
 import { can, has, canSeeProject } from '../auth.js';
 import { projectCalc, todayStr } from '../calc.js';
@@ -142,6 +143,9 @@ r.get('/dashboard', h((req) => {
     out.cards.receivable = open.reduce((a, x) => a + x.bal, 0);
     for (const x of open.filter(x => x.due_date && x.due_date < t)) out.alerts.push({ type: 'claim_overdue', text: `${x.project_name} - #${x.number}`, value: x.due_date, link: `claims/${x.id}` });
   }
+  for (const d of expiringDocs(u, 30).slice(0, 8)) out.alerts.push({ type: d.expiry_status === 'expired' ? 'doc_expired' : 'doc_expiring', text: `${d.title || d.kind}${d.owner_name ? ' - ' + d.owner_name : ''}`, value: d.expiry_date, link: 'documents' });
+  if (has(u, 'equipment')) for (const f of all("SELECT f.date, f.rate, e.code, e.name FROM fuel_logs f JOIN equipment e ON e.id = f.equipment_id WHERE f.flag IS NOT NULL AND f.date >= date('now','-7 days') ORDER BY f.date DESC LIMIT 5"))
+    out.alerts.push({ type: 'fuel_abnormal', text: `${f.code} ${f.name}`, value: f.date, link: 'equipment/fuel' });
   if (has(u, 'procurement')) for (const x of lowStock(u).slice(0, 8)) out.alerts.push({ type: 'low_stock', text: `${x.name} - ${x.site_name}`, value: `${x.qty} / ${x.min_qty} ${x.unit || ''}`, link: 'procurement/stock' });
   if (has(u, 'approvals', 'w')) { const n = get("SELECT (SELECT COUNT(*) FROM expense_requests WHERE status = 'pending') + (SELECT COUNT(*) FROM purchase_requests WHERE status = 'pending') n").n; if (n) out.alerts.unshift({ type: 'approvals', text: String(n), link: 'approvals' }); }
   if (has(u, 'notices')) out.notices = all('SELECT id, title, priority, created_at, project_id FROM notices ORDER BY id DESC LIMIT 5').filter(n => !n.project_id || canSeeProject(u, n.project_id));

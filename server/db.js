@@ -175,6 +175,25 @@ CREATE TABLE IF NOT EXISTS sub_claims (
 CREATE TABLE IF NOT EXISTS sub_ratings (
   id INTEGER PRIMARY KEY, subcontractor_id INTEGER NOT NULL REFERENCES subcontractors(id) ON DELETE CASCADE, subcontract_id INTEGER,
   date TEXT, quality INTEGER, time INTEGER, safety INTEGER, comment TEXT, created_by INTEGER, created_at TEXT DEFAULT (datetime('now')))`);
+// Fleet: fuel log, service intervals, GPS position. Documents with expiry dates (machines, staff, projects, company).
+addCol('equipment', 'fuel_rate', 'REAL');
+addCol('equipment', 'service_interval_hours', 'REAL');
+addCol('equipment', 'service_interval_days', 'INTEGER');
+addCol('equipment', 'gps_device', 'TEXT');
+addCol('equipment', 'gps_lat', 'REAL');
+addCol('equipment', 'gps_lng', 'REAL');
+addCol('equipment', 'gps_speed', 'REAL');
+addCol('equipment', 'gps_at', 'TEXT');
+db.exec(`CREATE TABLE IF NOT EXISTS fuel_logs (
+  id INTEGER PRIMARY KEY, equipment_id INTEGER NOT NULL REFERENCES equipment(id) ON DELETE CASCADE, date TEXT NOT NULL, liters REAL NOT NULL,
+  price REAL DEFAULT 0, amount REAL DEFAULT 0, meter_hours REAL, source TEXT, filled_by TEXT, project_id INTEGER, transaction_id INTEGER,
+  rate REAL, flag TEXT, note TEXT, created_by INTEGER, created_at TEXT DEFAULT (datetime('now')));
+CREATE INDEX IF NOT EXISTS ix_fuel_eq ON fuel_logs(equipment_id, date);
+CREATE TABLE IF NOT EXISTS documents (
+  id INTEGER PRIMARY KEY, owner_type TEXT NOT NULL, owner_id TEXT, kind TEXT, title TEXT, number TEXT, issuer TEXT, amount REAL,
+  issue_date TEXT, expiry_date TEXT, file TEXT, original_name TEXT, notes TEXT, created_by INTEGER, created_at TEXT DEFAULT (datetime('now')));
+CREATE INDEX IF NOT EXISTS ix_docs_owner ON documents(owner_type, owner_id);
+CREATE TABLE IF NOT EXISTS job_log (key TEXT PRIMARY KEY, date TEXT)`);
 db.exec(`CREATE TABLE IF NOT EXISTS project_files (
   id INTEGER PRIMARY KEY, project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE, filename TEXT NOT NULL,
   original_name TEXT, kind TEXT, uploaded_by INTEGER, created_at TEXT DEFAULT (datetime('now')))`);

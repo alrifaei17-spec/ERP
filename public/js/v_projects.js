@@ -1,6 +1,7 @@
 // Projects: list, create, and the project file (overview, scope, WBS, Gantt, finance, reports, log, team).
 import { geoEditor } from './v_attendance.js';
 import { contractTab } from './v_contracts.js';
+import { docsPanel } from './v_fleet.js';
 import { t, getLang } from './i18n.js';
 import { $, $$, esc, api, money, short, pct, icon, chip, table, bindRows, modal, confirmDel, toast, can, state, today, addDays, usersList, projectsList, progressCell, bar, chart, C, monthNames, printDoc, STATUS_P, fdt, sgn, img, num } from './core.js';
 import { ledger } from './ledger.js';
@@ -61,7 +62,7 @@ export async function projects(main, [id, tab]) {
   draw();
 }
 
-const TABS = ['overview', 'scope', 'wbs', 'gantt', 'contract', 'finance', 'daily', 'team', 'log'];
+const TABS = ['overview', 'scope', 'wbs', 'gantt', 'contract', 'finance', 'daily', 'docs', 'team', 'log'];
 
 async function projectFile(main, id, tab) {
   const d = await api('/projects/' + id);
@@ -72,7 +73,7 @@ async function projectFile(main, id, tab) {
     <h1>${esc(p.name)}</h1><p class="muted">${chip(p.status)} ${esc(t(p.type))} · ${esc([p.client, p.location, p.manager_name && `${t('manager')}: ${p.manager_name}`].filter(Boolean).join(' · '))} · <span class="nowrap" dir="ltr">${esc(p.start_date || '')} → ${esc(p.end_date || '')}</span></p></div>
     <button class="btn" id="prt">${icon('print')} ${t('project_report')}</button>
     ${w ? `<button class="btn" id="ed">${t('edit')}</button><button class="btn d" id="dl">${t('del')}</button>` : ''}</div>
-    <div class="tabs">${tabs.map((x) => `<button data-t="${x}" class="${x === tab ? 'on' : ''}">${t(x === 'daily' ? 'daily' : x)}</button>`).join('')}</div><div id="tb"></div>`;
+    <div class="tabs">${tabs.map((x) => `<button data-t="${x}" class="${x === tab ? 'on' : ''}">${t(x === 'docs' ? 'documents' : x)}</button>`).join('')}</div><div id="tb"></div>`;
   $$('.tabs button').forEach((b) => (b.onclick = () => (location.hash = `projects/${id}/${b.dataset.t}`)));
   $('#prt').onclick = () => printProject(d);
   if (w) {
@@ -84,7 +85,7 @@ async function projectFile(main, id, tab) {
   }
   const el = $('#tb');
   const reload = () => projectFile(main, id, tab);
-  ({ overview, scope, wbs, gantt, contract: contractTab, finance, daily: dailyTab, team, log }[tab] || overview)(el, d, reload);
+  ({ overview, scope, wbs, gantt, contract: contractTab, docs: (el2, d2) => docsPanel(el2, 'project', d2.project.id, { canWrite: can('projects', 'w') }), finance, daily: dailyTab, team, log }[tab] || overview)(el, d, reload);
 }
 
 function overview(el, d) {
