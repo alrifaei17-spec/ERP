@@ -1,4 +1,5 @@
 // Users, roles & permissions matrix, activity log, company settings and report template.
+import { warnSettingsHtml, bindWarnSettings } from './v_warn.js';
 import { t } from './i18n.js';
 import { $, $$, esc, api, icon, chip, table, bindRows, modal, toast, can, state, projectsList, usersList, img, fdt, printDoc, money } from './core.js';
 import { editList } from './v_equipment.js';
@@ -78,6 +79,8 @@ export async function settings(main) {
       <form class="card" id="apf"><h2>${t('approval_title')}</h2><p class="small muted">${t('approval_help')}</p>
         <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap"><label class="f" style="margin:0">${t('approval_threshold')}<input name="threshold" type="number" min="0" step="any" value="${esc(state.me.approval_threshold || 0)}"></label><button class="btn p">${t('save')}</button></div></form>
     </div></div>
+  <h2 style="margin-top:22px">${t('warn_weekly')}</h2>
+  <div class="grid g2">${warnSettingsHtml()}</div>
   <h2 style="margin-top:22px">${t('notif_channels')}</h2>
   <div class="grid g2">
     <form class="card" id="smf"><h2>${t('email_status')} ${state.me.emailEnabled ? `<span class="chip green">${t('connected')}</span>` : `<span class="chip">${t('not_connected')}</span>`}</h2>
@@ -103,6 +106,7 @@ export async function settings(main) {
   $('#flf').onsubmit = async (e) => { e.preventDefault(); showFleet(await api('/fleet-settings', { method: 'PUT', body: { fuel_tolerance: Number(e.target.fuel_tolerance.value) } })); toast(t('saved')); };
   $('#gk').onclick = async () => { showFleet(await api('/fleet-settings', { method: 'PUT', body: { new_gps_key: true } })); toast(t('saved')); };
   $('#jr').onclick = async () => { const r = await api('/jobs/run', { method: 'POST' }); toast(`${t('checks_done')}: ${Object.values(r || {}).reduce((a, b) => a + b, 0)}`); };
+  bindWarnSettings();
   $('#apf').onsubmit = async (e) => { e.preventDefault(); await api('/approvals/settings', { method: 'PUT', body: { threshold: Number(e.target.threshold.value) || 0 } }); await reloadMe(); toast(t('saved')); };
   $('#l1').onclick = () => editList('equipment_categories', t('manage_cats'), () => settings(main));
   $('#l2').onclick = () => editList('locations', t('company_locations'), () => settings(main));

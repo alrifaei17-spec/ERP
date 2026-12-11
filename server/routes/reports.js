@@ -2,6 +2,7 @@
 import { Router } from 'express';
 import { lowStock } from './procurement.js';
 import { expiringDocs } from './documents.js';
+import { projectWarnings, warnSettings } from '../warnings.js';
 import { all, get, run, audit } from '../db.js';
 import { can, has, canSeeProject } from '../auth.js';
 import { projectCalc, todayStr } from '../calc.js';
@@ -103,14 +104,14 @@ r.get('/dashboard', h((req) => {
   const out = { today: t, cards: {}, alerts: [] };
   if (has(u, 'projects')) {
     const ps = all('SELECT * FROM projects ORDER BY id DESC').filter(p => canSeeProject(u, p.id));
-    out.projects = ps.map(p => { const c = projectCalc(p.id).total; return { id: p.id, name: p.name, status: p.status, type: p.type, planned: c.planned, actual: c.actual, profit: c.profit, contract_value: p.contract_value, end_date: p.end_date }; });
+    const ws = warnSettings();
+    out.projects = ps.map(p => { const cc = projectCalc(p.id), c = cc.total, w = projectWarnings(p.id, cc, ws); return { id: p.id, name: p.name, status: p.status, type: p.type, planned: c.planned, actual: c.actual, profit: c.profit, contract_value: p.contract_value, end_date: p.end_date, level: w.level, warnings: w.warnings }; });
     out.cards.active_projects = ps.filter(p => p.status === 'active').length;
     out.cards.projects = ps.length;
     out.cards.contracts = ps.filter(p => p.status !== 'completed').reduce((a, p) => a + (p.contract_value || 0), 0);
-    for (const p of out.projects) {
-      if (p.status === 'active' && p.planned - p.actual > 10) out.alerts.push({ type: 'late', text: p.name, value: Math.round(p.planned - p.actual), link: `projects/${p.id}` });
-      if (p.status === 'active' && p.end_date && p.end_date < t) out.alerts.push({ type: 'overdue', text: p.name, link: `projects/${p.id}` });
-    }
+    // Early warnings: the most serious one per project first.
+    for (const p of out.projects) for (const w of [...p.warnings].sort((a, b) => (b.level === 'crit') - (a.level === 'crit')).slice(0, 2))
+      out.alerts.push({ type: 'w_' + w.type, level: w.level, text: p.name, w, link: `projects/${p.id}` });
   }
   if (has(u, 'accounting')) {
     const m = (from, to) => get(`SELECT COALESCE(SUM(CASE WHEN kind='income' THEN amount END),0) income, COALESCE(SUM(CASE WHEN kind='expense' THEN amount END),0) expense FROM transactions WHERE date BETWEEN ? AND ?`, from, to);

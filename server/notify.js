@@ -24,12 +24,12 @@ export const emailEnabled = () => !!smtpConfig();
 export const waConfig = () => { const w = getSetting('whatsapp') || {}; return w.token && w.phone_number_id ? w : null; };
 export const whatsappEnabled = () => !!waConfig();
 
-export async function sendMail(to, subject, text) {
+export async function sendMail(to, subject, text, html = null) {
   const tr = getTransport();
   if (!tr || !to) return { ok: false, error: 'email not configured' };
   try {
     const c = smtpConfig(), company = getSetting('company', {});
-    await tr.sendMail({ from: c.from || c.user, to, subject: `[${company.name || 'ERP'}] ${subject}`, text });
+    await tr.sendMail({ from: c.from || c.user, to, subject: `[${company.name || 'ERP'}] ${subject}`, text, ...(html ? { html } : {}) });
     return { ok: true };
   } catch (e) { console.error('Email failed:', e.message); return { ok: false, error: e.message }; }
 }

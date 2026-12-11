@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { all, get, run, tx, audit } from '../db.js';
 import { can, canSeeProject } from '../auth.js';
 import { projectCalc, todayStr } from '../calc.js';
+import { projectWarnings } from '../warnings.js';
 import { notify, usersWithRole } from '../notify.js';
 import { pick, insertSql, updateSql, h, fail, isDate } from '../util.js';
 import multer from 'multer';
@@ -38,8 +39,8 @@ r.get('/projects', can('projects'), h((req) => {
   const rows = all(`SELECT p.*, u.name AS manager_name FROM projects p LEFT JOIN users u ON u.id = p.manager_id ORDER BY p.id DESC`)
     .filter(p => canSeeProject(req.user, p.id));
   for (const p of rows) {
-    const c = projectCalc(p.id).total;
-    Object.assign(p, { planned: c.planned, actual: c.actual, cost: c.cost, income: c.income, profit: c.profit, budget_total: c.budget_total });
+    const cc = projectCalc(p.id), c = cc.total;
+    Object.assign(p, { planned: c.planned, actual: c.actual, cost: c.cost, income: c.income, profit: c.profit, budget_total: c.budget_total, level: projectWarnings(p.id, cc).level });
   }
   return rows;
 }));
@@ -73,6 +74,7 @@ r.get('/projects/:id', can('projects'), h((req) => {
   mustSee(req, req.params.id);
   const c = projectCalc(req.params.id);
   c.project.manager_name = get('SELECT name FROM users WHERE id = ?', c.project.manager_id)?.name || null;
+  c.health = projectWarnings(Number(req.params.id), c);
   c.members = all('SELECT u.id,u.name,u.role FROM user_projects up JOIN users u ON u.id = up.user_id WHERE up.project_id = ?', req.params.id);
   c.equipment = all('SELECT id,code,name,category,status FROM equipment WHERE current_project_id = ?', req.params.id);
   c.by_category = all(`SELECT category, SUM(amount) total FROM transactions WHERE project_id = ? AND kind='expense' GROUP BY category ORDER BY total DESC`, req.params.id);

@@ -193,7 +193,8 @@ CREATE TABLE IF NOT EXISTS documents (
   id INTEGER PRIMARY KEY, owner_type TEXT NOT NULL, owner_id TEXT, kind TEXT, title TEXT, number TEXT, issuer TEXT, amount REAL,
   issue_date TEXT, expiry_date TEXT, file TEXT, original_name TEXT, notes TEXT, created_by INTEGER, created_at TEXT DEFAULT (datetime('now')));
 CREATE INDEX IF NOT EXISTS ix_docs_owner ON documents(owner_type, owner_id);
-CREATE TABLE IF NOT EXISTS job_log (key TEXT PRIMARY KEY, date TEXT)`);
+CREATE TABLE IF NOT EXISTS job_log (key TEXT PRIMARY KEY, date TEXT);
+CREATE TABLE IF NOT EXISTS progress_snapshots (project_id INTEGER, date TEXT, planned REAL, actual REAL, cost REAL, PRIMARY KEY (project_id, date))`);
 // HR: leave requests, salary advances and their payroll instalments.
 addCol('employees', 'annual_leave_days', 'REAL DEFAULT 30');
 addCol('payroll_lines', 'adv_ded', 'REAL DEFAULT 0');

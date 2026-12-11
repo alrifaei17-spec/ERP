@@ -5,6 +5,8 @@ import { todayStr } from './calc.js';
 import { notify } from './notify.js';
 import { lowStock } from './routes/procurement.js';
 import { expiringDocs } from './routes/documents.js';
+import { allWarnings, warnText } from './warnings.js';
+import { weeklySettings, sendWeekly } from './weekly.js';
 
 const usersWith = (mod, level = 'w') => {
   const roles = Object.entries(rolePerms()).filter(([, p]) => p[mod] === 'w' || (level === 'r' && p[mod] === 'r')).map(([k]) => k);
@@ -66,13 +68,42 @@ export function runDailyChecks({ force = false } = {}) {
   if (lowNew.length) notify(usersWith('procurement'), `مواد تحت الحد الأدنى (${lowNew.length})`, list(lowNew, (x) => `${x.name} - ${x.site_name}: ${x.qty} من ${x.min_qty} ${x.unit || ''}`), 'procurement/stock');
   out.low_stock = lowNew.length;
 
+  // 6. Early warnings (behind schedule, over budget). The same warning repeats at most once a week, or when it turns critical.
+  const wk = Math.floor(Date.parse(today) / (7 * 864e5));
+  const ws = allWarnings((p) => p.status === 'active');
+  const wa = weeklySettings().whatsapp;
+  let warnCount = 0;
+  for (const p of ws) {
+    run('INSERT OR REPLACE INTO progress_snapshots(project_id, date, planned, actual, cost) VALUES(?,?,?,?,?)', p.id, today, p.planned, p.actual, p.cost);
+    const nw = fresh('warn', p.warnings, (w) => `${p.id}:${w.type}:${w.level}:${wk}`);
+    if (!nw.length) continue;
+    warnCount += nw.length;
+    const crit = nw.some((w) => w.level === 'crit');
+    notify([p.manager_id, ...usersWith('projects')], `${crit ? 'إنذار' : 'تنبيه'}: ${p.name}`, nw.map((w) => '- ' + warnText(w)).join('\n'), `projects/${p.id}`, { email: true, whatsapp: wa && crit });
+  }
+  out.warnings = warnCount;
+
   // Housekeeping: forget keys older than a year.
   run("DELETE FROM job_log WHERE date < date('now','-365 days')");
+  run("DELETE FROM progress_snapshots WHERE date < date('now','-400 days')");
   return out;
 }
 
+// The weekly report goes out on the chosen weekday, at or after the chosen hour (server local time), once.
+export async function weeklyTick(now = new Date()) {
+  const s = weeklySettings();
+  if (!s.enabled || now.getDay() !== Number(s.day) || now.getHours() < Number(s.hour)) return null;
+  const today = todayStr(), k = `weekly:${today}`;
+  if (get('SELECT key FROM job_log WHERE key = ?', k)) return null;
+  run('INSERT INTO job_log(key, date) VALUES(?, ?)', k, today);
+  return sendWeekly(today, s);
+}
+
 export function startJobs() {
-  const tick = () => { try { runDailyChecks(); } catch (e) { console.error('daily checks failed:', e.message); } };
+  const tick = async () => {
+    try { runDailyChecks(); } catch (e) { console.error('daily checks failed:', e.message); }
+    try { await weeklyTick(); } catch (e) { console.error('weekly report failed:', e.message); }
+  };
   setTimeout(tick, 15_000);
   setInterval(tick, 60 * 60 * 1000);
 }

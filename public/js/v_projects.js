@@ -7,6 +7,7 @@ import { $, $$, esc, api, money, short, pct, icon, chip, table, bindRows, modal,
 import { ledger } from './ledger.js';
 import { setTitle } from './app.js';
 import { reportList } from './v_reports.js';
+import { healthDot, healthCard } from './v_warn.js';
 
 const projectFields = (users) => [
   { name: 'name', label: t('p_name'), required: true, full: true },
@@ -33,7 +34,7 @@ export async function projects(main, [id, tab]) {
   const draw = () => {
     const rows = list.filter((p) => (!f.status || p.status === f.status) && (!f.type || p.type === f.type) && (!f.q || `${p.name} ${p.code} ${p.client} ${p.location}`.toLowerCase().includes(f.q.toLowerCase())));
     $('#pl').innerHTML = table(rows, [
-      { label: t('p_name'), fmt: (p) => `<b>${esc(p.name)}</b><div class="small muted">${esc([p.code, p.client].filter(Boolean).join(' · '))}</div>` },
+      { label: t('p_name'), fmt: (p) => `${p.status === 'active' || p.level !== 'ok' ? healthDot(p.level) + ' ' : ''}<b>${esc(p.name)}</b><div class="small muted">${esc([p.code, p.client].filter(Boolean).join(' · '))}</div>` },
       { label: t('type'), fmt: (p) => esc(t(p.type)) }, { label: t('status'), fmt: (p) => chip(p.status) },
       { label: t('progress'), fmt: (p) => `<div style="min-width:160px">${progressCell(p.actual, p.planned)}</div>` },
       { label: t('contract_value'), cls: 'n', fmt: (p) => money(p.contract_value) },
@@ -92,7 +93,7 @@ function overview(el, d) {
   const p = d.project, T = d.total, dev = T.actual - T.planned;
   const k = (l, v, s, cls = '') => `<div class="kpi"><div><div class="l">${l}</div><div class="v ${cls}">${v}</div>${s ? `<div class="s">${s}</div>` : ''}</div></div>`;
   const leaves = d.items.filter((x) => x.leaf && x.planned - x.actual > 10).sort((a, b) => (b.planned - b.actual) - (a.planned - a.actual)).slice(0, 8);
-  el.innerHTML = `<div class="kpis">
+  el.innerHTML = `${healthCard(d)}<div class="kpis">
     ${k(t('actual'), pct(T.actual), `${t('planned')} ${pct(T.planned)}`)}
     ${k(t('deviation'), `${dev >= 0 ? '+' : ''}${pct(dev)}`, dev >= 0 ? t('on_schedule') : t('behind'), sgn(dev))}
     ${k(t('spi'), T.spi == null ? '—' : T.spi.toFixed(2), T.spi == null ? '' : T.spi >= 1 ? t('on_schedule') : t('behind'), T.spi == null ? '' : sgn(T.spi - 1))}

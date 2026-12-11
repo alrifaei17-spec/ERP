@@ -5,12 +5,12 @@ import * as V from './views.js';
 
 const NAV = [
   ['sec_main'], ['dashboard', 'dash', 'dashboard', 'dashboard'],
-  ['sec_ops'], ['projects', 'proj', 'projects', 'projects'], ['equipment', 'eq', 'equipment', 'equipment'], ['procurement', 'cart', 'procurement', 'procurement'], ['subcontractors', 'hat', 'subcontractors', 'subcontracts'], ['daily', 'daily', 'daily', 'reports'], ['consolidated', 'cons', 'consolidated', 'reports'], ['notices', 'notice', 'notices', 'notices'], ['documents', 'folder', 'documents', 'projects'], ['attendance', 'clock', 'attendance', 'attendance'],
+  ['sec_ops'], ['projects', 'proj', 'projects', 'projects'], ['equipment', 'eq', 'equipment', 'equipment'], ['procurement', 'cart', 'procurement', 'procurement'], ['subcontractors', 'hat', 'subcontractors', 'subcontracts'], ['daily', 'daily', 'daily', 'reports'], ['consolidated', 'cons', 'consolidated', 'reports'], ['weekly_report', 'chart', 'weekly', 'reports'], ['notices', 'notice', 'notices', 'notices'], ['documents', 'folder', 'documents', 'projects'], ['attendance', 'clock', 'attendance', 'attendance'],
   ['sec_fin'], ['claims', 'cert', 'claims', 'contracts'], ['approvals', 'check', 'approvals', 'approvals'], ['accounting', 'money', 'accounting', 'accounting'], ['pnl', 'chart', 'pnl', 'accounting'], ['payroll', 'people', 'payroll', 'payroll'],
   ['sec_admin'], ['users', 'users', 'users', 'users'], ['settings', 'gear', 'settings', 'settings'],
 ];
 const ROUTES = {
-  dashboard: V.dashboard, projects: V.projects, equipment: V.equipment, daily: V.daily, consolidated: V.consolidated, notices: V.notices, attendance: V.attendance, claims: V.claims, approvals: V.approvals, procurement: V.procurement, documents: V.documents, subcontractors: V.subcontractors,
+  dashboard: V.dashboard, projects: V.projects, equipment: V.equipment, daily: V.daily, consolidated: V.consolidated, weekly: V.weekly, notices: V.notices, attendance: V.attendance, claims: V.claims, approvals: V.approvals, procurement: V.procurement, documents: V.documents, subcontractors: V.subcontractors,
   accounting: V.accounting, pnl: V.pnl, payroll: V.payroll, users: V.users, settings: V.settings,
 };
 

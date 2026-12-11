@@ -114,7 +114,8 @@ tx(() => {
   for (const p of P.filter(p => p.status !== 'planning')) {
     const c = calcEnd(p);
     const days = Math.max(1, (Math.min(new Date(today), new Date(p.end)) - new Date(p.start)) / 864e5);
-    const spend = p.contract_value * 0.6 * (p.done ? 0.97 : projectCalc(p.id).total.actual / 100);
+    // The supply project spends faster than its progress, so the early-warning demo shows a cost warning.
+    const spend = p.contract_value * (p.type === 'supply' ? 0.75 : 0.6) * (p.done ? 0.97 : projectCalc(p.id).total.actual / 100);
     for (const [cat, share] of ecats) {
       const n = between(5, 10);
       for (let k = 0; k < n; k++) {
@@ -280,4 +281,9 @@ tx(() => {
   run('INSERT INTO notices(title,body,priority,created_by) VALUES(?,?,?,?)', 'اجتماع شهري لمدراء المشاريع', 'يوم الأحد الساعة 10 صباحًا في المقر. يرجى تجهيز تقرير الإنجاز.', 'normal', 1);
   run('INSERT INTO notices(title,body,project_id,priority,created_by) VALUES(?,?,?,?,?)', 'تعليمات السلامة', 'الالتزام بلبس الخوذة والحزام في كل الأوقات. أي مخالفة تُسجّل.', P[0].id, 'high', U.manager);
 });
+// Progress snapshots a week ago, so the weekly report shows this week's progress.
+for (const p of all("SELECT id FROM projects WHERE status = 'active'")) {
+  const c = projectCalc(p.id).total;
+  run('INSERT OR REPLACE INTO progress_snapshots(project_id, date, planned, actual, cost) VALUES(?,?,?,?,?)', p.id, addDays(today, -7), Math.max(0, c.planned - 1.5), Math.max(0, c.actual - (0.8 + (p.id % 3) * 0.6)), c.cost * 0.97);
+}
 console.log('Sample data added. Sample logins (password demo1234): manager@demo.local, accountant@demo.local, eng1@demo.local, eng2@demo.local, fleet@demo.local');

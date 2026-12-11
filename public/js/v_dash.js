@@ -1,5 +1,6 @@
 // Dashboard: KPI cards, alerts, notices, charts, project progress.
 import { t } from './i18n.js';
+import { warnLabel, healthDot } from './v_warn.js';
 import { $, esc, api, money, short, pct, icon, chart, C, monthNames, progressCell, chip, table, bindRows, can, fdt, state } from './core.js';
 
 const AL = { late: ['al_late', 'orange'], overdue: ['al_overdue', 'red'], service: ['al_service', 'yellow'], service_overdue: ['al_service_overdue', 'red'], broken: ['al_broken', 'red'], issue: ['al_issue', 'blue'], claim_overdue: ['al_claim_overdue', 'red'], approvals: ['al_approvals', 'orange'], low_stock: ['al_low_stock', 'yellow'], doc_expiring: ['al_doc_expiring', 'yellow'], doc_expired: ['al_doc_expired', 'red'], fuel_abnormal: ['al_fuel_abnormal', 'red'] };
@@ -19,7 +20,7 @@ export async function dashboard(main) {
   if (c.equipment != null) kp.push(k('', 'eq', t('fleet_working'), `${c.equipment_working} / ${c.equipment}`, ''));
   if (c.reports_pending != null) kp.push(k('o', 'daily', t('reports_pending'), c.reports_pending, `${t('daily')}: ${c.reports_today}`));
 
-  const alerts = d.alerts.length ? d.alerts.map((a) => `<a class="al ${AL[a.type]?.[1] || ''}" href="#${esc(a.link)}"><span>${icon('alert')}</span><span><b>${esc(t(AL[a.type]?.[0] || a.type))}</b>${a.value ? ` (${esc(a.type === 'late' ? a.value + '%' : a.value)})` : ''}<br><span class="small">${esc(a.text)}</span></span></a>`).join('')
+  const alerts = d.alerts.length ? d.alerts.map((a) => a.w ? `<a class="al ${a.level === 'crit' ? 'red' : 'orange'}" href="#${esc(a.link)}"><span>${icon('alert')}</span><span><b>${esc(t(a.level === 'crit' ? 'al_crit' : 'al_warn'))}: ${esc(warnLabel(a.w))}</b><br><span class="small">${esc(a.text)}</span></span></a>` : `<a class="al ${AL[a.type]?.[1] || ''}" href="#${esc(a.link)}"><span>${icon('alert')}</span><span><b>${esc(t(AL[a.type]?.[0] || a.type))}</b>${a.value ? ` (${esc(a.type === 'late' ? a.value + '%' : a.value)})` : ''}<br><span class="small">${esc(a.text)}</span></span></a>`).join('')
     : `<div class="empty">${t('no_alerts')}</div>`;
 
   main.innerHTML = `<div class="ph"><div class="grow"><h1>${t('dashboard')}</h1><p class="muted">${esc(state.me.company?.name || '')} · ${d.today}</p></div></div>
@@ -38,7 +39,7 @@ export async function dashboard(main) {
   if (d.projects) {
     const rows = d.projects.filter((p) => p.status !== 'completed');
     $('#pt').innerHTML = table(rows, [
-      { label: t('project'), fmt: (p) => `<b>${esc(p.name)}</b>` },
+      { label: t('project'), fmt: (p) => `${healthDot(p.level)} <b>${esc(p.name)}</b>` },
       { label: t('type'), fmt: (p) => esc(t(p.type)) },
       { label: t('status'), fmt: (p) => chip(p.status) },
       { label: t('progress'), fmt: (p) => `<div style="min-width:170px">${progressCell(p.actual, p.planned)}</div>` },
