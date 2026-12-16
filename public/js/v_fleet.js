@@ -23,7 +23,7 @@ export async function fuelTab(el, e, reload) {
     <p class="small muted">${t('fuel_help')}</p>`;
   if (!w) return;
   $('#nf').onclick = () => modal({ title: t('add_fuel'), fields: [{ name: 'date', label: t('date'), type: 'date', value: today(), required: true }, { name: 'liters', label: t('liters'), type: 'number', required: true },
-    { name: 'price', label: t('price_per_liter'), type: 'number', value: 750 }, { name: 'meter_hours', label: t('meter_reading'), type: 'number', help: `${t('last_reading')}: ${num(e.meter_hours)}` },
+    { name: 'price', label: t('price_per_liter'), type: 'number', value: 750, attrs: 'step="any"' }, { name: 'currency', label: t('currency'), type: 'select', blank: false, options: [['IQD', t('iqd')], ['USD', t('usd')]] }, { name: 'meter_hours', label: t('meter_reading'), type: 'number', help: `${t('last_reading')}: ${num(e.meter_hours)}` },
     { name: 'source', label: t('fuel_source') }, { name: 'filled_by', label: t('filled_by'), value: e.operator }, { name: 'note', label: t('notes'), full: true }],
     onSubmit: async (v) => { const r = await api(`/equipment/${e.id}/fuel`, { method: 'POST', body: v }); toast(r.flag ? t('fuel_flag_toast') : t('saved')); reload(); } });
   $$('[data-d]', el).forEach((b) => (b.onclick = () => confirmDel(async () => { await api('/fuel/' + b.dataset.d, { method: 'DELETE' }); reload(); })));

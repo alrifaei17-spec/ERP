@@ -4,12 +4,13 @@ import { $, $$, esc, api, money, short, icon, chip, table, bindRows, modal, conf
 import { ledger } from './ledger.js';
 import { setTitle } from './app.js';
 import { fuelTab, docsPanel, fuelReport, fleetMap } from './v_fleet.js';
+import { statementTab, balancesPage, partsEditor, checkParts, ownershipOptions, rentFields, wireOwnership, partnersCard, download, xlsBtn } from './v_eqx.js';
 
 const MT = ['preventive', 'corrective', 'breakdown', 'inspection'];
 const maintFields = (e, edit) => [
   { name: 'date', label: t('date'), type: 'date', required: true }, { name: 'type', label: t('type'), type: 'select', blank: false, options: MT.map((x) => [x, t(x)]) },
   { name: 'description', label: t('description'), required: true, full: true }, { name: 'parts', label: t('parts'), full: true },
-  { name: 'cost', label: t('amount'), type: 'number' }, { name: 'meter_hours', label: t('meter_hours'), type: 'number' },
+  { name: 'cost', label: t('maint_cost'), type: 'number', attrs: 'step="any"' }, { name: 'currency', label: t('currency'), type: 'select', blank: false, options: [['IQD', t('iqd')], ['USD', t('usd')]] }, { name: 'meter_hours', label: t('meter_hours'), type: 'number' },
   { name: 'performed_by', label: t('performed_by') }, { name: 'downtime_days', label: t('downtime'), type: 'number' },
   { name: 'downtime_unit', label: t('downtime_unit'), type: 'select', blank: false, options: [['days', t('days')], ['hours', t('hours')]] },
   { name: 'next_date', label: t('next_date'), type: 'date' },
@@ -20,7 +21,7 @@ const eqFields = (projects, v = {}) => [
   { name: 'category', label: t('eq_cat'), type: 'select', options: cats(v) }, { name: 'make', label: t('make') }, { name: 'model', label: t('model') },
   { name: 'year', label: t('mfg_year'), type: 'number' }, { name: 'plate', label: t('plate') }, { name: 'serial', label: t('serial') },
   { name: 'status', label: t('status'), type: 'select', blank: false, options: STATUS_E.map((s) => [s, t(s)]) },
-  { name: 'ownership', label: t('ownership'), type: 'select', blank: false, options: [['owned', t('owned')], ['rented', t('rented')]] },
+  { name: 'ownership', label: t('ownership'), type: 'select', blank: false, options: ownershipOptions() }, ...rentFields(),
   ...placeFields(projects, v), { name: 'operator', label: t('operator') },
   { name: 'purchase_date', label: t('purchase_date'), type: 'date' }, { name: 'purchase_cost', label: t('purchase_cost'), type: 'number' },
   { name: 'daily_rate', label: t('daily_rate'), type: 'number' }, { name: 'meter_hours', label: t('meter_hours'), type: 'number' },
@@ -52,6 +53,7 @@ const cleanPlace = (v) => { if (v.assignment !== 'project') v.current_project_id
 export async function equipment(main, [id, tab]) {
   if (id === 'fuel') return fuelReport(main);
   if (id === 'map') return fleetMap(main);
+  if (id === 'balances') return balancesPage(main);
   if (id) return machine(main, Number(id), tab || 'maint');
   const list = await api('/equipment');
   const w = can('equipment', 'w');
@@ -60,7 +62,7 @@ export async function equipment(main, [id, tab]) {
   const inc = list.reduce((a, e) => a + e.income, 0), exp = list.reduce((a, e) => a + e.expense, 0);
   const count = (s) => list.filter((e) => e.status === s).length;
   main.innerHTML = `<div class="ph"><div class="grow"><h1>${t('equipment')}</h1><p class="muted">${list.length}</p></div>
-    ${can('settings', 'w') ? `<button class="btn" id="mc">${t('manage_cats')}</button>` : ''}<a class="btn" href="#equipment/map">${icon('pin')} ${t('fleet_map')}</a><a class="btn" href="#equipment/fuel">${t('fuel_report')}</a><button class="btn" id="fr">${icon('print')} ${t('fleet_report')}</button>${w ? `<button class="btn p" id="ne">${icon('plus')} ${t('new_equipment')}</button>` : ''}</div>
+    ${can('settings', 'w') ? `<button class="btn" id="mc">${t('manage_cats')}</button>` : ''}<a class="btn" href="#equipment/map">${icon('pin')} ${t('fleet_map')}</a><a class="btn" href="#equipment/fuel">${t('fuel_report')}</a><a class="btn" href="#equipment/balances">${t('eq_balances')}</a><button class="btn" id="fr">${icon('print')} ${t('fleet_report')}</button>${w ? `<button class="btn p" id="ne">${icon('plus')} ${t('new_equipment')}</button>` : ''}</div>
     <div class="kpis">
       <div class="kpi g"><span class="ic">${icon('eq')}</span><div><div class="l">${t('working')}</div><div class="v">${count('working')}</div></div></div>
       <div class="kpi o"><span class="ic">${icon('wrench')}</span><div><div class="l">${t('maintenance')} / ${t('broken')}</div><div class="v">${count('maintenance')} / ${count('broken')}</div></div></div>
@@ -93,7 +95,7 @@ export async function equipment(main, [id, tab]) {
   if ($('#ne')) $('#ne').onclick = async () => {
     const projects = await projectsList();
     const m = modal({ title: t('new_equipment'), html: catList(), fields: eqFields(projects), values: { status: 'idle', ownership: 'owned', current_location: locs()[1] || locs()[0] }, wide: true, onSubmit: async (v) => { const r = await api('/equipment', { method: 'POST', body: cleanPlace(v) }); location.hash = `equipment/${r.id}`; } });
-    wirePlace(m.form);
+    wirePlace(m.form); wireOwnership(m.form);
   };
   draw();
 }
@@ -112,13 +114,15 @@ async function machine(main, id, tab) {
     <div class="grid g32" style="margin-bottom:16px"><div class="card"><h2>${t('monthly_fin')}</h2><div class="chartbox sm"><canvas id="ec"></canvas></div></div>
     <div class="card"><dl class="kv">${[[t('plate'), e.plate], [t('serial'), e.serial], [t('operator'), e.operator], [t('ownership'), t(e.ownership)], [t('daily_rate'), e.daily_rate ? money(e.daily_rate) : ''], [t('service_interval'), [e.service_interval_hours ? `${num(e.service_interval_hours)} ${t('hours')}` : '', e.service_interval_days ? `${e.service_interval_days} ${t('days')}` : ''].filter(Boolean).join(' / ')], [t('notes'), e.notes]].map(([a, b]) => `<dt>${a}</dt><dd>${esc(b || '—')}</dd>`).join('')}
       ${e.gps_at ? `<dt>${t('gps_last')}</dt><dd><a href="https://www.openstreetmap.org/?mlat=${e.gps_lat}&mlon=${e.gps_lng}#map=16/${e.gps_lat}/${e.gps_lng}" target="_blank" rel="noopener">${icon('pin')} ${esc(fdt(e.gps_at))}</a>${e.gps_speed ? ` · ${num(e.gps_speed)} km/h` : ''}</dd>` : ''}</dl></div></div>
-    <div class="tabs">${[['maint', 'maint_history'], ['fuel', 'fuel'], ['docs', 'documents'], ['moves', 'moves'], ['ledger', 'ledger']].map(([x, l]) => `<button data-t="${x}" class="${x === tab ? 'on' : ''}">${t(l)}</button>`).join('')}</div><div id="tb"></div>`;
+    <div id="own"></div>
+    <div class="tabs">${[['maint', 'maint_history'], ['statement', 'statement'], ['fuel', 'fuel'], ['docs', 'documents'], ['moves', 'moves'], ['ledger', 'ledger']].map(([x, l]) => `<button data-t="${x}" class="${x === tab ? 'on' : ''}">${t(l)}</button>`).join('')}</div><div id="tb"></div>`;
   $$('.tabs button').forEach((b) => (b.onclick = () => (location.hash = `equipment/${id}/${b.dataset.t}`)));
   chart($('#ec'), { type: 'bar', data: { labels: e.monthly.map((m) => m.ym), datasets: [{ label: t('incomes'), data: e.monthly.map((m) => m.income), backgroundColor: C.pri, borderRadius: 3 }, { label: t('expenses'), data: e.monthly.map((m) => m.expense), backgroundColor: C.acc, borderRadius: 3 }] }, options: { scales: { y: { ticks: { callback: (v) => short(v) } } } } });
   const reload = () => machine(main, id, tab);
+  partnersCard($('#own'), e, w).catch(() => {});
   $('#rp').onclick = () => machineReport(e);
   if (w) {
-    $('#ed').onclick = async () => { const projects = await projectsList(); const m = modal({ title: t('edit'), html: catList(), wide: true, fields: eqFields(projects, e), values: e, onSubmit: async (v) => { await api('/equipment/' + id, { method: 'PUT', body: cleanPlace(v) }); toast(t('saved')); reload(); } }); wirePlace(m.form); };
+    $('#ed').onclick = async () => { const projects = await projectsList(); const m = modal({ title: t('edit'), html: catList(), wide: true, fields: eqFields(projects, e), values: e, onSubmit: async (v) => { await api('/equipment/' + id, { method: 'PUT', body: cleanPlace(v) }); toast(t('saved')); reload(); } }); wirePlace(m.form); wireOwnership(m.form); };
     $('#dl').onclick = () => confirmDel(async () => { await api('/equipment/' + id, { method: 'DELETE' }); location.hash = 'equipment'; });
     $('#mv').onclick = async () => {
       const projects = await projectsList();
@@ -130,24 +134,42 @@ async function machine(main, id, tab) {
         onSubmit: async (v) => { await api('/equipment/' + id, { method: 'PUT', body: cleanPlace(v) }); toast(t('saved')); location.hash = `equipment/${id}/moves`; reload(); } });
       wirePlace(m.form);
     };
-    $('#mt').onclick = () => modal({ title: t('add_maint'), fields: maintFields(e), values: { date: today(), meter_hours: e.meter_hours, downtime_unit: 'days' },
-      onSubmit: async (v) => { await api(`/equipment/${id}/maintenance`, { method: 'POST', body: v }); toast(t('saved')); location.hash = `equipment/${id}/maint`; reload(); } });
+    $('#mt').onclick = () => maintModal(e, null, () => { location.hash = `equipment/${id}/maint`; reload(); });
   }
   const el = $('#tb');
   if (tab === 'moves') el.innerHTML = `<div class="card p0">${table(e.moves, [{ label: t('date'), k: 'date' }, { label: t('from'), k: 'from_text' }, { label: t('to'), fmt: (m) => esc(m.to_type === 'external' ? `${m.to_party || ''} (${t('external_party')})${m.to_location ? ' - ' + m.to_location : ''}` : (m.project_name || m.to_location || t('yard'))) }, { label: t('notes'), k: 'note' }, { label: t('by'), k: 'user_name' }])}</div>`;
   else if (tab === 'fuel') await fuelTab(el, e, reload);
   else if (tab === 'docs') await docsPanel(el, 'equipment', e.id, { canWrite: w });
+  else if (tab === 'statement') await statementTab(el, e);
   else if (tab === 'ledger') { el.innerHTML = '<div id="lg"></div>'; await ledger($('#lg'), { equipment_id: id, canWrite: w || can('accounting', 'w'), title: `${t('ledger')} - ${e.code}`, onChange: reload }); }
   else {
-    el.innerHTML = `<div class="card p0">${table(e.maintenance, [
-      { label: t('date'), fmt: (m) => `<span class="nowrap">${esc(m.date)}</span>` }, { label: t('type'), fmt: (m) => esc(t(m.type)) }, { label: t('description'), fmt: (m) => `${esc(m.description || '')}<div class="small muted">${esc(m.parts || '')}</div>` },
-      { label: t('performed_by'), k: 'performed_by' }, { label: t('downtime'), cls: 'n', fmt: (m) => m.downtime_days ? `${num(m.downtime_days)} ${t(m.downtime_unit === 'hours' ? 'hours' : 'days')}` : '' }, { label: t('amount'), cls: 'n', fmt: (m) => money(m.cost) },
+    el.innerHTML = `<div class="filters"><span class="muted small">${e.maintenance.length} ${t('records')}</span><span style="margin-inline-start:auto">${xlsBtn('mxl')}</span></div><div class="card p0">${table(e.maintenance, [
+      { label: t('date'), fmt: (m) => `<span class="nowrap">${esc(m.date)}</span>` }, { label: t('type'), fmt: (m) => esc(t(m.type)) }, { label: t('description'), fmt: (m) => `${esc(m.description || '')}<div class="small muted">${esc(m.parts || '')}${m.parts_cost ? ` · ${t('from_store')} ${money(m.parts_cost)}` : ''}</div>` },
+      { label: t('performed_by'), k: 'performed_by' }, { label: t('downtime'), cls: 'n', fmt: (m) => m.downtime_days ? `${num(m.downtime_days)} ${t(m.downtime_unit === 'hours' ? 'hours' : 'days')}` : '' }, { label: t('amount'), cls: 'n', fmt: (m) => m.currency === 'USD' ? `${num(m.orig_cost)} $<div class="small muted">${money(m.cost)}</div>` : money(m.cost) },
       ...(w ? [{ label: '', fmt: (m) => `<span class="nowrap"><button class="btn sm" data-e="${m.id}">${t('edit')}</button> <button class="btn sm d" data-d="${m.id}">${t('del')}</button></span>` }] : [])],
     { foot: [{}, {}, {}, {}, {}, { cls: 'n', html: money(e.maintenance.reduce((a, m) => a + (m.cost || 0), 0)) }, ...(w ? [{}] : [])] })}</div>`;
-    $$('[data-d]', el).forEach((b) => (b.onclick = () => confirmDel(async () => { await api('/maintenance/' + b.dataset.d, { method: 'DELETE' }); reload(); })));
+    $('#mxl', el).onclick = () => download(`/export/maintenance?equipment_id=${e.id}&lang=${document.documentElement.lang}`, 'maintenance.xlsx').catch((x) => toast(x.message));
+    $$('[data-d]', el).forEach((b) => (b.onclick = () => confirmDel(async () => { await api('/maintenance/' + b.dataset.d, { method: 'DELETE' }); reload(); }, t('maint_del_note'))));
     $$('[data-e]', el).forEach((b) => (b.onclick = () => { const m = e.maintenance.find((x) => x.id == b.dataset.e);
-      modal({ title: t('edit'), fields: maintFields(e, true), values: { ...m, downtime_unit: m.downtime_unit || 'days' }, onSubmit: async (v) => { await api('/maintenance/' + m.id, { method: 'PUT', body: v }); toast(t('saved')); reload(); } }); }));
+      maintModal(e, m, reload); }));
   }
+}
+
+// Maintenance form with spare parts taken from the store.
+function maintModal(e, m, done) {
+  let getParts = () => [];
+  const md = modal({ title: m ? t('edit') : t('add_maint'), wide: true, fields: maintFields(e, !!m),
+    values: m ? { ...m, cost: m.orig_cost ?? m.cost, currency: m.currency || 'IQD', downtime_unit: m.downtime_unit || 'days' } : { date: today(), meter_hours: e.meter_hours, downtime_unit: 'days' },
+    onSubmit: async (v) => {
+      v.part_lines = checkParts(getParts());
+      if (v.part_lines.length || m?.part_lines?.length) delete v.parts; // the parts text follows the lines
+      await api(m ? '/maintenance/' + m.id : `/equipment/${e.id}/maintenance`, { method: m ? 'PUT' : 'POST', body: v });
+      toast(t('saved')); done();
+    } });
+  if (!can('procurement')) return;
+  const host = document.createElement('div'); host.className = 'parts-ed';
+  $('.fg', md.el).after(host);
+  partsEditor(host, m?.part_lines || []).then((g) => (getParts = g));
 }
 
 function machineReport(e) {

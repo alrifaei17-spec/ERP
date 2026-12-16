@@ -3,6 +3,7 @@
 // eng1@demo.local, eng2@demo.local, fleet@demo.local
 import bcrypt from 'bcryptjs';
 import { all, get, run, tx, setSetting, getSetting } from '../server/db.js';
+import { postRent } from '../server/routes/extras.js';
 import { projectCalc } from '../server/calc.js';
 import { fuelAnalysis } from '../server/routes/fleet.js';
 const fuelFlags = (eid) => { for (const l of fuelAnalysis(eid).logs) run('UPDATE fuel_logs SET rate = ?, flag = ? WHERE id = ?', l.calc_rate, l.flag, l.id); };
@@ -280,6 +281,45 @@ tx(() => {
 
   run('INSERT INTO notices(title,body,priority,created_by) VALUES(?,?,?,?)', 'اجتماع شهري لمدراء المشاريع', 'يوم الأحد الساعة 10 صباحًا في المقر. يرجى تجهيز تقرير الإنجاز.', 'normal', 1);
   run('INSERT INTO notices(title,body,project_id,priority,created_by) VALUES(?,?,?,?,?)', 'تعليمات السلامة', 'الالتزام بلبس الخوذة والحزام في كل الأوقات. أي مخالفة تُسجّل.', P[0].id, 'high', U.manager);
+  // Spare parts store, parts used in maintenance, a hired machine, a shared machine, and some dollar entries.
+  {
+    const sup = Number(run('INSERT INTO suppliers(name,category,phone) VALUES(?,?,?)', 'شركة الرافد لقطع الغيار', 'قطع غيار', '07709998877').lastInsertRowid);
+    const parts = [['SP-001', 'فلتر زيت محرك', 'قطعة', 10, 40, 35_000], ['SP-002', 'فلتر هواء', 'قطعة', 6, 24, 60_000], ['SP-003', 'فلتر ديزل', 'قطعة', 10, 40, 28_000],
+      ['SP-004', 'فلتر هيدروليك', 'قطعة', 4, 16, 95_000], ['SP-005', 'بطارية 200 أمبير', 'قطعة', 2, 6, 310_000], ['SP-006', 'سير مروحة', 'قطعة', 4, 12, 45_000], ['SP-007', 'شحم', 'كغم', 20, 120, 6_000]];
+    const ids = {};
+    const poId = Number(run("INSERT INTO purchase_orders(number,supplier_id,site_type,site_ref,site_name,date,status,created_by) VALUES((SELECT COALESCE(MAX(number),0)+1 FROM purchase_orders),?,?,?,?,?,'received',?)", sup, 'location', 'المخزن', 'المخزن', addDays(today, -50), U.accountant).lastInsertRowid);
+    let poTotal = 0;
+    for (const [code, name, unit, min, qty, price] of parts) {
+      ids[code] = Number(run('INSERT INTO items(code,name,unit,category,min_qty) VALUES(?,?,?,?,?)', code, name, unit, 'قطع غيار', min).lastInsertRowid);
+      run('INSERT INTO po_lines(po_id,item_id,description,qty,unit,price,received_qty) VALUES(?,?,?,?,?,?,?)', poId, ids[code], name, qty, unit, price, qty);
+      run("INSERT INTO stock_moves(item_id,site_type,site_ref,site_name,date,qty,kind,unit_cost,ref_type,ref_id,note,created_by) VALUES(?,?,?,?,?,?,'receipt',?,'po',?,?,?)", ids[code], 'location', 'المخزن', 'المخزن', addDays(today, -50), qty, price, poId, 'استلام قطع غيار', U.accountant);
+      poTotal += qty * price;
+    }
+    run("INSERT INTO transactions(kind,date,amount,category,description,party,source,created_by) VALUES('expense',?,?,?,?,?,'po',?)", addDays(today, -50), poTotal, 'قطع غيار', 'شراء قطع غيار للمخزن', 'شركة الرافد لقطع الغيار', U.accountant);
+    // Preventive services of the last 40 days take filters and grease from the store.
+    for (const m of all("SELECT m.id, m.date, e.code, e.current_project_id FROM maintenance m JOIN equipment e ON e.id = m.equipment_id WHERE m.type = 'preventive' AND m.date >= ? ORDER BY m.date", addDays(today, -40))) {
+      const used = [['SP-001', 1], ['SP-003', 1], ['SP-007', 2]];
+      let cost = 0; const names = [];
+      for (const [code, q] of used) {
+        const price = parts.find((x) => x[0] === code)[5];
+        run("INSERT INTO stock_moves(item_id,site_type,site_ref,site_name,date,qty,kind,unit_cost,ref_type,ref_id,project_id,note,created_by) VALUES(?,?,?,?,?,?,'maintenance',?,'maintenance',?,?,?,?)", ids[code], 'location', 'المخزن', 'المخزن', m.date, -q, price, m.id, m.current_project_id, `صيانة ${m.code}`, U.fleet);
+        cost += q * price; names.push(`${parts.find((x) => x[0] === code)[1]} × ${q}`);
+      }
+      run('UPDATE maintenance SET parts_cost = ?, parts = ? WHERE id = ?', cost, names.join('، '), m.id);
+    }
+    // A hired machine (rent posted monthly) and a machine shared with partners.
+    const eqs = all("SELECT id, code FROM equipment WHERE status != 'sold' ORDER BY id");
+    run("UPDATE equipment SET ownership = 'rented', rent_amount = 4500000, rent_period = 'month', rent_party = 'شركة البصرة لتأجير المعدات', rent_start = ? WHERE id = ?", addDays(today, -120), eqs[5].id);
+    run("UPDATE equipment SET ownership = 'partnership' WHERE id = ?", eqs[3].id);
+    run('INSERT INTO equipment_partners(equipment_id,name,share_pct,phone) VALUES(?,?,?,?)', eqs[3].id, 'حسين عبد الأمير', 30, '07701234567');
+    run('INSERT INTO equipment_partners(equipment_id,name,share_pct,phone) VALUES(?,?,?,?)', eqs[3].id, 'مؤسسة الفرات', 20, '07807654321');
+    postRent(today);
+    // Dollar entries: machine hire to a foreign company and an imported part.
+    const usd = 1310;
+    for (const [kind, daysAgo, amt, cat, desc, party, eq] of [['income', 70, 6000, 'إيجار آليات', 'تأجير رافعة لشركة أجنبية - شهر', 'Gulf Energy Services', eqs[0].id], ['income', 38, 6000, 'إيجار آليات', 'تأجير رافعة لشركة أجنبية - شهر', 'Gulf Energy Services', eqs[0].id],
+      ['income', 8, 6000, 'إيجار آليات', 'تأجير رافعة لشركة أجنبية - شهر', 'Gulf Energy Services', eqs[0].id], ['expense', 45, 2400, 'قطع غيار', 'مضخة هيدروليك مستوردة', 'Dubai Heavy Parts', eqs[2].id], ['expense', 15, 850, 'مصاريف إدارية', 'اشتراك برنامج تتبع GPS', 'Traccar Cloud', null]])
+      run(`INSERT INTO transactions(kind,date,amount,currency,orig_amount,fx_rate,category,description,party,equipment_id,source,created_by) VALUES(?,?,?,'USD',?,?,?,?,?,?,'manual',?)`, kind, addDays(today, -daysAgo), amt * usd, amt, usd, cat, desc, party, eq, U.accountant);
+  }
 });
 // Progress snapshots a week ago, so the weekly report shows this week's progress.
 for (const p of all("SELECT id FROM projects WHERE status = 'active'")) {

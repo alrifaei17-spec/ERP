@@ -7,6 +7,7 @@ import { lowStock } from './routes/procurement.js';
 import { expiringDocs } from './routes/documents.js';
 import { allWarnings, warnText } from './warnings.js';
 import { weeklySettings, sendWeekly } from './weekly.js';
+import { postRent } from './routes/extras.js';
 
 const usersWith = (mod, level = 'w') => {
   const roles = Object.entries(rolePerms()).filter(([, p]) => p[mod] === 'w' || (level === 'r' && p[mod] === 'r')).map(([k]) => k);
@@ -82,6 +83,9 @@ export function runDailyChecks({ force = false } = {}) {
     notify([p.manager_id, ...usersWith('projects')], `${crit ? 'إنذار' : 'تنبيه'}: ${p.name}`, nw.map((w) => '- ' + warnText(w)).join('\n'), `projects/${p.id}`, { email: true, whatsapp: wa && crit });
   }
   out.warnings = warnCount;
+
+  // 7. Rent of hired machines, one ledger entry per month.
+  out.rent = postRent();
 
   // Housekeeping: forget keys older than a year.
   run("DELETE FROM job_log WHERE date < date('now','-365 days')");

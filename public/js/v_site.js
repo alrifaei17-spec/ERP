@@ -112,7 +112,7 @@ async function action(k) {
     return modal({ title: t('add_fuel'), fields: [
       { name: 'equipment_id', label: t('equipment'), type: 'select', required: true, options: eq.filter((e) => e.status !== 'sold').map((e) => [e.id, `${e.code} ${e.name}`]) },
       { name: 'date', label: t('date'), type: 'date', value: today() }, { name: 'liters', label: t('liters'), type: 'number', required: true },
-      { name: 'price', label: t('price_per_liter'), type: 'number', value: 750 }, { name: 'meter_hours', label: t('meter_hours'), type: 'number' }, { name: 'note', label: t('notes'), full: true }],
+      { name: 'price', label: t('price_per_liter'), type: 'number', value: 750, attrs: 'step="any"' }, { name: 'currency', label: t('currency'), type: 'select', blank: false, options: [['IQD', t('iqd')], ['USD', t('usd')]] }, { name: 'meter_hours', label: t('meter_hours'), type: 'number' }, { name: 'note', label: t('notes'), full: true }],
     onSubmit: async (v) => { const id = v.equipment_id; delete v.equipment_id; const r = await api(`/equipment/${id}/fuel`, { method: 'POST', body: v }); toast(r?.queued ? t('saved_offline') : t('saved')); } });
   }
 }

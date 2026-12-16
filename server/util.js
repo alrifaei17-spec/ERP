@@ -20,5 +20,5 @@ export const h = (fn) => async (req, res) => {
     if (!res.headersSent) res.status(e.status || (/constraint|required|invalid/i.test(e.message) ? 400 : 500)).json({ error: e.message, ...(e.extra || {}) });
   }
 };
-export const fail = (status, msg) => { const e = new Error(msg); e.status = status; throw e; };
+export const fail = (status, msg, extra) => { const e = new Error(msg); e.status = status; if (extra) e.extra = extra; throw e; };
 export const isDate = (s) => typeof s === 'string' && /^\d{4}-\d\d-\d\d$/.test(s);

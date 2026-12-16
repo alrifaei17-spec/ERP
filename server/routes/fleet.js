@@ -5,6 +5,7 @@ import { can } from '../auth.js';
 import crypto from 'node:crypto';
 import { setSetting } from '../db.js';
 import { runDailyChecks } from '../jobs.js';
+import { applyCurrency } from './extras.js';
 import { todayStr } from '../calc.js';
 import { h, fail, isDate } from '../util.js';
 
@@ -46,12 +47,13 @@ r.post('/equipment/:id/fuel', can('equipment', 'w'), h((req) => {
   const b = req.body, liters = Number(b.liters), price = Number(b.price) || 0;
   if (!(liters > 0)) fail(400, 'invalid quantity');
   const date = isDate(b.date) ? b.date : todayStr(), meter = b.meter_hours === '' || b.meter_hours == null ? null : Number(b.meter_hours);
-  const amount = Number(b.amount) || Math.round(liters * price);
+  const fx = applyCurrency({ amount: Number(b.amount) || liters * price }, b); // price may be in dollars
+  const amount = Math.round(fx.amount);
   return tx(() => {
-    const tid = amount > 0 ? Number(run("INSERT INTO transactions(kind,date,amount,category,description,equipment_id,project_id,party,source,created_by) VALUES('expense',?,?,?,?,?,?,?,'fuel',?)",
-      date, amount, 'وقود', `${e.code} - ${liters} لتر`, e.id, e.current_project_id, b.source || null, req.user.id).lastInsertRowid) : null;
-    const id = Number(run('INSERT INTO fuel_logs(equipment_id,date,liters,price,amount,meter_hours,source,filled_by,project_id,transaction_id,note,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
-      e.id, date, liters, price, amount, meter, b.source || null, b.filled_by || null, e.current_project_id, tid, b.note || null, req.user.id).lastInsertRowid);
+    const tid = amount > 0 ? Number(run("INSERT INTO transactions(kind,date,amount,currency,orig_amount,fx_rate,category,description,equipment_id,project_id,party,source,created_by) VALUES('expense',?,?,?,?,?,?,?,?,?,?,'fuel',?)",
+      date, amount, fx.currency, fx.orig_amount, fx.fx_rate, 'وقود', `${e.code} - ${liters} لتر`, e.id, e.current_project_id, b.source || null, req.user.id).lastInsertRowid) : null;
+    const id = Number(run('INSERT INTO fuel_logs(equipment_id,date,liters,price,amount,currency,orig_amount,meter_hours,source,filled_by,project_id,transaction_id,note,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      e.id, date, liters, price, amount, fx.currency, fx.orig_amount, meter, b.source || null, b.filled_by || null, e.current_project_id, tid, b.note || null, req.user.id).lastInsertRowid);
     if (meter != null && meter > (e.meter_hours || 0)) run('UPDATE equipment SET meter_hours = ? WHERE id = ?', meter, e.id);
     refreshFlags(e.id);
     const row = get('SELECT rate, flag FROM fuel_logs WHERE id = ?', id);

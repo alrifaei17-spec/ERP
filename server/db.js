@@ -116,6 +116,24 @@ CREATE TABLE IF NOT EXISTS attendance_rejects (
   id INTEGER PRIMARY KEY, user_id INTEGER, site_name TEXT, lat REAL, lng REAL, dist REAL, acc REAL, reason TEXT,
   created_at TEXT DEFAULT (datetime('now')))`);
 addCol('attendance', 'offline', 'INTEGER DEFAULT 0'); // recorded on the phone without internet, sent later
+// Two currencies: amount is always in the base currency (used by every total); orig_amount/currency/fx_rate keep what was entered.
+addCol('transactions', 'currency', 'TEXT');
+addCol('transactions', 'orig_amount', 'REAL');
+addCol('transactions', 'fx_rate', 'REAL');
+// Spare parts taken from the store for a maintenance job (their value; the parts themselves are stock moves).
+addCol('maintenance', 'parts_cost', 'REAL DEFAULT 0');
+addCol('maintenance', 'currency', 'TEXT');
+addCol('maintenance', 'orig_cost', 'REAL');
+addCol('fuel_logs', 'currency', 'TEXT');
+addCol('fuel_logs', 'orig_amount', 'REAL');
+// Machine ownership: owned, rented (rent posted monthly to the ledger) or shared with partners.
+addCol('equipment', 'rent_amount', 'REAL');
+addCol('equipment', 'rent_period', "TEXT DEFAULT 'month'");
+addCol('equipment', 'rent_party', 'TEXT');
+addCol('equipment', 'rent_start', 'TEXT');
+addCol('equipment', 'rent_end', 'TEXT');
+db.exec(`CREATE TABLE IF NOT EXISTS equipment_partners (
+  id INTEGER PRIMARY KEY, equipment_id INTEGER NOT NULL REFERENCES equipment(id) ON DELETE CASCADE, name TEXT NOT NULL, share_pct REAL NOT NULL, phone TEXT, notes TEXT)`);
 
 // Contracts: progress claims (مستخلصات), their payments, change orders; expense approval requests.
 addCol('projects', 'retention_pct', 'REAL DEFAULT 5');

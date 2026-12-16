@@ -19,6 +19,7 @@ import { r as fleet, gpsPing } from './routes/fleet.js';
 import { r as documents } from './routes/documents.js';
 import { r as hr } from './routes/hr.js';
 import { r as warnings } from './routes/warnings.js';
+import { r as extras } from './routes/extras.js';
 import { startJobs } from './jobs.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -50,7 +51,7 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
-app.use('/api', core, projects, equipment, finance, reports, attendance, contracts, procurement, subcontracts, fleet, documents, hr, warnings);
+app.use('/api', core, projects, equipment, finance, reports, attendance, contracts, procurement, subcontracts, fleet, documents, hr, warnings, extras);
 app.use('/api', (req, res) => res.status(404).json({ error: 'not found' }));
 
 // Uploaded photos and logo: signed-in users only (token in header or ?token= for <img>).

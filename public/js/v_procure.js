@@ -153,7 +153,7 @@ async function stockView(el) {
   const w = can('procurement', 'w');
   el.innerHTML = `<div class="filters"><select id="fs"><option value="">${t('all_sites')}</option>${ss.map((s) => `<option value="${esc(s.key)}">${esc(s.name)}</option>`).join('')}</select>
     <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="lo"> ${t('low_only')}</label>
-    <span style="margin-inline-start:auto;display:flex;gap:8px"><button class="btn" id="is">${t('issue_material')}</button>${w ? `<button class="btn" id="tr">${t('transfer')}</button><button class="btn" id="ad">${t('adjust')}</button>` : ''}<button class="btn" id="mv">${t('stock_moves')}</button></span></div>
+    <span style="margin-inline-start:auto;display:flex;gap:8px"><button class="btn" id="is">${t('issue_material')}</button>${w ? `<button class="btn" id="tr">${t('transfer')}</button><button class="btn" id="ad">${t('adjust')}</button>` : ''}<button class="btn" id="mv">${t('stock_moves')}</button>${can('settings', 'w') ? `<button class="btn" id="nst">${icon('plus')} ${t('new_store')}</button>` : ''}</span></div>
     <div id="sk"></div>`;
   const draw = () => {
     const f = $('#fs').value, lo = $('#lo').checked, list = rows.filter((r) => (!f || r.site === f) && (!lo || r.low));
@@ -168,6 +168,8 @@ async function stockView(el) {
   const itemField = { name: 'item_id', label: t('item'), type: 'select', required: true, options: its.filter((i) => i.active).map((i) => [i.id, `${i.name} (${i.unit || ''})`]) };
   const siteField = (name, label, filter = () => true) => ({ name, label, type: 'select', required: true, blank: false, options: ss.filter(filter).map((s) => [s.key, s.name]), value: $('#fs').value || undefined });
   const done = () => { toast(t('saved')); procurement($('#main'), ['stock']); };
+  if ($('#nst')) $('#nst').onclick = () => modal({ title: t('new_store'), html: `<p class="small muted" style="margin-top:0">${t('new_store_help')}</p>`, fields: [{ name: 'name', label: t('store_name'), required: true }],
+    onSubmit: async (v) => { const list = [...(state.me.lists?.locations || []), v.name.trim()]; await api('/settings', { method: 'PUT', body: { lists: { locations: list } } }); state.me.lists = { ...state.me.lists, locations: list }; cache.sites = null; toast(t('saved')); procurement($('#main'), ['stock']); } });
   $('#is').onclick = () => modal({ title: t('issue_material'), html: `<p class="small muted" style="margin-top:0">${t('issue_help')}</p>`, fields: [siteField('site', t('site'), (s) => w || s.type === 'project'), itemField, { name: 'qty', label: t('qty'), type: 'number', required: true },
     { name: 'date', label: t('date'), type: 'date', value: today() }, { name: 'note', label: t('used_for'), full: true }], onSubmit: async (v) => { await api('/stock/issue', { method: 'POST', body: v }); done(); } });
   if ($('#tr')) $('#tr').onclick = () => modal({ title: t('transfer'), fields: [siteField('from', t('from_site')), siteField('to', t('to_site')), itemField, { name: 'qty', label: t('qty'), type: 'number', required: true }, { name: 'date', label: t('date'), type: 'date', value: today() }, { name: 'note', label: t('notes') }],

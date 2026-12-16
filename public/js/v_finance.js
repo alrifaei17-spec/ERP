@@ -3,9 +3,13 @@ import { t } from './i18n.js';
 import { $, $$, esc, api, money, short, pct, icon, chip, table, bindRows, modal, confirmDel, toast, can, today, projectsList, chart, C, monthNames, printDoc, sgn, state, usersList, num } from './core.js';
 import { ledger } from './ledger.js';
 import { leavesTab, advancesTab } from './v_hr.js';
+import { monthlySummaryTab } from './v_eqx.js';
 
-export async function accounting(main) {
-  main.innerHTML = `<div class="ph"><div class="grow"><h1>${t('accounting')}</h1><p class="muted">${t('seg_projects')} · ${t('seg_equipment')} · ${t('seg_general')}</p></div></div><div id="lg"></div>`;
+export async function accounting(main, [tab]) {
+  main.innerHTML = `<div class="ph"><div class="grow"><h1>${t('accounting')}</h1><p class="muted">${t('seg_projects')} · ${t('seg_equipment')} · ${t('seg_general')}</p></div></div>
+    <div class="tabs"><button data-t="" class="${tab ? '' : 'on'}">${t('ledger')}</button><button data-t="summary" class="${tab === 'summary' ? 'on' : ''}">${t('monthly_summary')}</button></div><div id="lg"></div>`;
+  $$('.tabs button').forEach((b) => (b.onclick = () => (location.hash = 'accounting' + (b.dataset.t ? '/' + b.dataset.t : ''))));
+  if (tab === 'summary') return monthlySummaryTab($('#lg'));
   await ledger($('#lg'), { canWrite: can('accounting', 'w'), scopeFilter: true, title: t('accounting') });
 }
 

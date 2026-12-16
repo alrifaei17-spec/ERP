@@ -6,6 +6,7 @@ import { pick, insertSql, updateSql, h, fail, isDate } from '../util.js';
 import { needsApproval, requestApproval } from './contracts.js';
 import { payrollDeductions, recordAdvanceDeductions, releaseAdvanceDeductions } from './hr.js';
 
+import { applyCurrency } from './extras.js';
 export const r = Router();
 const TF = ['kind', 'date', 'amount', 'category', 'description', 'party', 'reference', 'project_id', 'wbs_id', 'equipment_id'];
 
@@ -40,7 +41,7 @@ r.post('/transactions', h((req) => {
   if (!['income', 'expense'].includes(d.kind)) fail(400, 'invalid kind');
   if (!isDate(d.date) || !(Number(d.amount) > 0)) fail(400, 'date and a positive amount are required');
   if (!mayWrite(req.user, d)) fail(403, 'forbidden');
-  d.amount = Number(d.amount); d.created_by = req.user.id; d.source = 'manual';
+  applyCurrency(d, req.body); d.created_by = req.user.id; d.source = 'manual';
   if (needsApproval(req.user, d)) return { pending: true, request_id: requestApproval(req.user, d) };
   const [s, p] = insertSql('transactions', d);
   const id = Number(run(s, ...p).lastInsertRowid);
@@ -53,6 +54,7 @@ r.put('/transactions/:id', h((req) => {
   if (!mayWrite(req.user, t)) fail(403, 'forbidden');
   const d = pick(req.body, TF);
   if (d.amount !== undefined && !(Number(d.amount) > 0)) fail(400, 'invalid amount');
+  if (d.amount !== undefined || req.body.currency) { if (d.amount === undefined) d.amount = t.orig_amount ?? t.amount; applyCurrency(d, req.body); }
   if (Object.keys(d).length) { const [s, p] = updateSql('transactions', d, t.id); run(s, ...p); }
   audit(req.user.id, 'update', 'transaction', t.id);
   return { ok: true };
