@@ -110,7 +110,8 @@ export function weeklyHtml(d, lang = 'ar') {
   <tr>${td(l('att'))}${td(N(d.attendance.n))}</tr>
   <tr>${td(l('low'))}${td(d.low_stock || '—')}</tr>
   <tr>${td(l('docs'))}${td(d.docs.length ? d.docs.slice(0, 10).map((x) => `${E(x.title || x.kind)}${x.owner_name ? ' - ' + E(x.owner_name) : ''}: ${x.expiry_date}`).join('<br>') : '—')}</tr></table>
-  <p style="font-size:11px;color:#888;margin-top:20px">${E(d.company.footer || '')}</p></div>`;
+  <p style="font-size:11px;color:#888;margin-top:20px">${E(d.company.footer || '')}</p>
+  <p style="font-size:10px;color:#aaa;text-align:center;direction:ltr">Firmus ERP</p></div>`;
 }
 
 export const weeklyRecipients = (s = weeklySettings()) => {

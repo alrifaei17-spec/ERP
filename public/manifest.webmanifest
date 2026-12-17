@@ -1,7 +1,7 @@
 {
-  "name": "نظام إدارة شركة المقاولات",
-  "short_name": "المقاولات",
-  "description": "إدارة المشاريع والموقع والآليات والحسابات",
+  "name": "Firmus ERP",
+  "short_name": "Firmus",
+  "description": "Firmus ERP — إدارة المشاريع والمواقع والآليات والحسابات",
   "start_url": "/#site",
   "scope": "/",
   "display": "standalone",

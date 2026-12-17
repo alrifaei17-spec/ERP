@@ -36,6 +36,7 @@ async function loginView() {
   document.body.innerHTML = `<div class="login"><div class="art">
     <svg viewBox="0 0 400 300" style="position:absolute;inset:0;width:100%;height:100%;opacity:.16" aria-hidden="true"><g stroke="#fff" fill="none" stroke-width="2">
     <path d="M60 280V60h12v220M72 70h250M72 70l40 30M150 70v60M150 130h-20v20h40v-20z"/><path d="M220 280V160h90v120M235 175h20v20h-20zM270 175h20v20h-20zM235 210h20v20h-20zM270 210h20v20h-20z"/><path d="M0 280h400"/></g></svg>
+    <div class="brand-mark"><span class="wm">Firmus <span>ERP</span></span><small>${t('brand_tag')}</small></div>
     <h2>${esc(getLang() === 'en' && info.name_en ? info.name_en : info.name || t('app'))}</h2><p>${t('login_intro')}</p></div>
     <form id="lf"><h1>${t('login')}</h1><p class="err" hidden></p>
     <label class="f">${t('email')}<input name="email" type="email" required autocomplete="username"></label>
@@ -66,7 +67,7 @@ function shell() {
   }
   document.body.innerHTML = `<div class="app"><aside class="side" id="side">
     <div class="logo"><span class="mark">${c.logo ? `<img src="${img(c.logo)}" alt="">` : icon('proj')}</span><span>${esc(getLang() === 'en' && c.name_en ? c.name_en : c.name || t('app'))}</span></div>
-    <nav class="nav">${nav.join('')}</nav><div class="foot">${esc(me.name)} · ${esc(t('r_' + me.role) === 'r_' + me.role ? me.role : t('r_' + me.role))}</div></aside>
+    <nav class="nav">${nav.join('')}</nav><div class="foot">${esc(me.name)} · ${esc(t('r_' + me.role) === 'r_' + me.role ? me.role : t('r_' + me.role))}<div class="by">Firmus ERP</div></div></aside>
     <div><div class="top"><button class="ib menu-btn" id="mb" aria-label="menu">${icon('menu')}</button><div class="title" id="tt"></div>
     <button class="ib sync" id="syncb" style="display:none" title="${t('sync_waiting')}">${icon('cloud')}<span class="dot" id="syncn"></span></button>
     <button class="ib" id="langbtn" title="${t('lang_switch')}">${icon('globe')}</button>

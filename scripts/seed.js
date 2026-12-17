@@ -21,7 +21,7 @@ const Y = now.getFullYear();
 
 tx(() => {
   setSetting('company', { ...getSetting('company', {}), name: 'شركة الرافدين للمقاولات العامة', name_en: 'Al-Rafidain General Contracting', currency: 'IQD', address: 'بغداد - المنصور', phone: '07700000000', email: 'info@company.local', color: '#f26b1d', footer: 'شركة الرافدين للمقاولات العامة - بغداد' });
-  setSetting('template', { header_note: 'تقرير صادر من نظام إدارة الشركة', footer_note: 'سري - للاستخدام الداخلي', show_logo: true, signature_1: 'مهندس الموقع', signature_2: 'مدير المشروع', signature_3: 'المدير العام', paper: 'A4' });
+  setSetting('template', { header_note: 'تقرير صادر من نظام Firmus ERP', footer_note: 'سري - للاستخدام الداخلي', show_logo: true, signature_1: 'مهندس الموقع', signature_2: 'مدير المشروع', signature_3: 'المدير العام', paper: 'A4' });
 
   const hash = bcrypt.hashSync('demo1234', 10);
   const U = {};

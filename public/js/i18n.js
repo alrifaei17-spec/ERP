@@ -166,7 +166,7 @@ const D = {
   att_map_help: ['اضغط على الخريطة لوضع مركز الموقع، أو استخدم موقعك الحالي إذا كنت بالموقع، وبعدين حدد نصف القطر.', 'Click the map to place the site centre, or use your current location if you are on site, then set the radius.'],
   att_my_loc: ['استخدم موقعي الحالي', 'Use my location'], att_clear: ['إلغاء تحديد الموقع', 'Clear site'], att_map_fail: ['ما انفتحت الخريطة. تقدر تكتب الإحداثيات يدويًا.', 'The map could not load. You can type the coordinates.'],
   sys_account: ['حساب النظام (لتسجيل الحضور)', 'System account (for check-in)'], att_geo_card: ['موقع العمل للحضور', 'Attendance work site'],
-  app: ['نظام إدارة الشركة', 'Company ERP'],
+  app: ['Firmus ERP', 'Firmus ERP'], brand_tag: ['فيرموس: كلمة لاتينية تعني الثابت', 'Firmus: Latin for steadfast'],
   login: ['تسجيل الدخول', 'Sign in'], email: ['البريد الإلكتروني', 'Email'], password: ['كلمة المرور', 'Password'],
   login_intro: ['المشاريع، الآليات، الحسابات، الرواتب وتقارير المواقع في مكان واحد.', 'Projects, fleet, accounts, payroll and site reports in one place.'],
   logout: ['تسجيل الخروج', 'Sign out'], profile: ['حسابي', 'My account'], lang_switch: ['English', 'العربية'],
