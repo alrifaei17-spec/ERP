@@ -154,7 +154,7 @@ r.post('/equipment/:id/post-rent', can('equipment', 'w'), h(() => ({ posted: pos
 // ---- Excel exports ----
 async function sendXlsx(res, filename, sheets, rtl = true) {
   const wb = new ExcelJS.Workbook();
-  wb.creator = getSetting('company', {})?.name || 'ERP';
+  wb.creator = getSetting('company', {})?.name || 'Firmus ERP';
   for (const sh of sheets) {
     const ws = wb.addWorksheet(sh.name.slice(0, 31), { views: [{ rightToLeft: rtl, state: 'frozen', ySplit: sh.title ? 2 : 1 }] });
     if (sh.title) { ws.addRow([sh.title]).font = { bold: true, size: 13 }; ws.mergeCells(1, 1, 1, sh.columns.length); }

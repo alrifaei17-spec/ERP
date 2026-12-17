@@ -124,8 +124,6 @@ addCol('transactions', 'fx_rate', 'REAL');
 addCol('maintenance', 'parts_cost', 'REAL DEFAULT 0');
 addCol('maintenance', 'currency', 'TEXT');
 addCol('maintenance', 'orig_cost', 'REAL');
-addCol('fuel_logs', 'currency', 'TEXT');
-addCol('fuel_logs', 'orig_amount', 'REAL');
 // Machine ownership: owned, rented (rent posted monthly to the ledger) or shared with partners.
 addCol('equipment', 'rent_amount', 'REAL');
 addCol('equipment', 'rent_period', "TEXT DEFAULT 'month'");
@@ -217,6 +215,9 @@ CREATE TABLE IF NOT EXISTS job_log (key TEXT PRIMARY KEY, date TEXT);
 CREATE TABLE IF NOT EXISTS client_ops (id TEXT PRIMARY KEY, status INTEGER, body TEXT, created_at TEXT);
 CREATE TABLE IF NOT EXISTS progress_snapshots (project_id INTEGER, date TEXT, planned REAL, actual REAL, cost REAL, PRIMARY KEY (project_id, date))`);
 // HR: leave requests, salary advances and their payroll instalments.
+// fuel_logs is created above, so its migrations run here (on a fresh install the table did not exist earlier).
+addCol('fuel_logs', 'currency', 'TEXT');
+addCol('fuel_logs', 'orig_amount', 'REAL');
 addCol('employees', 'annual_leave_days', 'REAL DEFAULT 30');
 addCol('payroll_lines', 'adv_ded', 'REAL DEFAULT 0');
 addCol('payroll_lines', 'leave_ded', 'REAL DEFAULT 0');

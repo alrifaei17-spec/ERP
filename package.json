@@ -1,7 +1,7 @@
 {
-  "name": "contracting-erp",
+  "name": "firmus-erp",
   "version": "0.1.0",
-  "description": "",
+  "description": "Firmus ERP — construction & contracting company management",
   "scripts": {
     "start": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning server/index.js",
     "dev": "node --watch --env-file-if-exists=.env --disable-warning=ExperimentalWarning server/index.js",

@@ -140,7 +140,7 @@ export function printDoc(title, bodyHtml, { subtitle = '' } = {}) {
     ${tp.header_note ? `<p class="small" style="margin:0 0 12px;color:#555">${esc(tp.header_note)}</p>` : ''}
     ${bodyHtml}
     ${sigs.length ? `<div class="sigs">${sigs.map((s) => `<div>${esc(s)}</div>`).join('')}</div>` : ''}
-    <div class="ph-foot"><span>${esc(c.footer || '')}</span><span>${esc(tp.footer_note || '')}</span></div></div>`;
+    <div class="ph-foot"><span>${esc(c.footer || '')}</span><span>${esc(tp.footer_note || '')}</span></div><div class="ph-by">Firmus ERP</div></div>`;
   $('#print').innerHTML = html;
   const pv = document.createElement('div'); pv.className = 'pv';
   pv.innerHTML = `<div class="bar2"><button class="btn p" data-p>${icon('print')} ${t('print')}</button><button class="btn" data-x>${t('close')}</button></div><div class="sheet">${html}</div>`;

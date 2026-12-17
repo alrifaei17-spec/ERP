@@ -73,5 +73,5 @@ app.use(express.static(path.join(root, 'public'), { index: 'index.html' }));
 app.get(/^\/(?!api|uploads).*/, (req, res) => res.sendFile(path.join(root, 'public/index.html')));
 
 const port = Number(process.env.PORT || 3000);
-app.listen(port, () => console.log(`ERP running at http://localhost:${port}`));
+app.listen(port, () => console.log(`Firmus ERP running at http://localhost:${port}`));
 startJobs();
