@@ -93,7 +93,8 @@ r.get('/equipment/:id/statement', can('equipment'), h((req) => equipmentStatemen
 // Debit, credit and balance of every machine for a period (with the balance brought forward).
 export function equipmentBalances(q) {
   const { from, to } = range(q);
-  return { from, to, rows: all("SELECT id FROM equipment WHERE status != 'sold' OR id IN (SELECT equipment_id FROM transactions WHERE date >= ?) ORDER BY code", from).map(({ id }) => {
+  const only = q.ids ? new Set(String(q.ids).split(',').map(Number)) : null; // machines ticked on the page
+  return { from, to, rows: all("SELECT id FROM equipment WHERE status != 'sold' OR id IN (SELECT equipment_id FROM transactions WHERE date >= ?) ORDER BY code", from).filter(({ id }) => !only || only.has(id)).map(({ id }) => {
     const s = equipmentStatement(id, { from, to });
     return { id, code: s.equipment.code, name: s.equipment.name, ownership: s.equipment.ownership, opening: s.opening, debit: s.debit, credit: s.credit, closing: s.closing };
   }) };

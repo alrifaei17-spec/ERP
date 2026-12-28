@@ -1,7 +1,7 @@
 // Machine statement (debit / credit / balance carried month to month), machine balances, partners and rent,
 // spare parts from the store in maintenance, the monthly summary in dinar and dollar, and Excel downloads.
 import { t } from './i18n.js';
-import { $, $$, esc, api, money, icon, table, modal, toast, can, today, state, num, sgn } from './core.js';
+import { $, $$, esc, api, money, icon, table, bindRows, printDoc, modal, toast, can, today, state, num, sgn } from './core.js';
 
 const y0 = () => `${today().slice(0, 4)}-01-01`;
 const fmtN = (n) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(Math.round((Number(n) || 0) * 100) / 100);
@@ -25,11 +25,26 @@ const lang = () => (document.documentElement.lang === 'en' ? 'en' : 'ar');
 const dl = (path, name) => download(path + (path.includes('?') ? '&' : '?') + 'lang=' + lang(), name).catch((e) => toast(e.message));
 
 function rangeBar(id, from, to, extra = '') {
-  return `<div class="filters" id="${id}"><label class="f">${t('from')}<input type="date" name="from" value="${from}"></label><label class="f">${t('to')}<input type="date" name="to" value="${to}"></label>${extra}</div>`;
+  return `<div class="filters" id="${id}"><label class="f">${t('from')}<input type="date" data-r="from" value="${from}"></label><label class="f">${t('to')}<input type="date" data-r="to" value="${to}"></label>
+    <button type="button" class="btn p" data-go style="min-width:0">${t('show')}</button>
+    <span class="presets">${presets().map(([k, a, b]) => `<button type="button" class="btn sm ${a === from && b === to ? 'on' : ''}" data-a="${a}" data-b="${b}">${t(k)}</button>`).join('')}</span>${extra}</div>`;
 }
+const iso = (y, m, d) => { const x = new Date(y, m, d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
+const presets = () => { const d = new Date(), y = d.getFullYear(), m = d.getMonth(); return [['p_month', iso(y, m, 1), today()], ['p_last_month', iso(y, m - 1, 1), iso(y, m, 0)], ['p_year', y0(), today()], ['p_last_year', iso(y - 1, 0, 1), iso(y - 1, 11, 31)]]; };
+// The dates apply when "show" is pressed (or Enter), so both can be typed first.
+function wireRange(bar, load) {
+  const a = $('[data-r=from]', bar), b = $('[data-r=to]', bar);
+  const go = () => { if (!a.value || !b.value) return toast(t('range_missing')); if (b.value < a.value) return toast(t('range_wrong')); return Promise.resolve(load({ from: a.value, to: b.value })).catch((e) => toast(e.message)); };
+  $('[data-go]', bar).onclick = go;
+  [a, b].forEach((i) => (i.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } }));
+  $$('[data-a]', bar).forEach((x) => (x.onclick = () => { a.value = x.dataset.a; b.value = x.dataset.b; go(); }));
+}
+// The period stays the same while moving between the balances page and the machines.
+let period = null;
+const curPeriod = () => (period ||= { from: y0(), to: today() });
 
 // ---- machine statement tab ----
-export async function statementTab(el, e, q = { from: y0(), to: today() }) {
+export async function statementTab(el, e, q = curPeriod()) {
   const s = await api(`/equipment/${e.id}/statement?from=${q.from}&to=${q.to}`);
   const line = (l) => `<tr><td class="nowrap">${esc(l.date)}</td><td>${esc(l.description || l.category || '')}${l.party ? `<div class="small muted">${esc(l.party)}</div>` : ''}${l.src === 'parts' ? ` <span class="chip">${t('from_store')}</span>` : ''}</td>
     <td class="small">${esc(l.category || '')}</td><td class="n">${l.debit ? money(l.debit) : ''}</td><td class="n">${l.credit ? money(l.credit) : ''}${l.orig ? `<div class="small muted">${esc(l.orig)}</div>` : ''}</td><td class="n">${balTxt(l.balance)}</td></tr>`;
@@ -42,24 +57,44 @@ export async function statementTab(el, e, q = { from: y0(), to: today() }) {
     ${s.months.map((m) => `<tr class="mo"><td>${esc(m.ym)}</td><td colspan="4">${t('carried_from_prev')}</td><td class="n">${balTxt(m.opening)}</td></tr>${m.lines.map(line).join('')}
       <tr class="mt"><td></td><td colspan="2">${t('month_total')} ${esc(m.ym)}</td><td class="n">${money(m.debit)}</td><td class="n">${money(m.credit)}</td><td class="n">${balTxt(m.closing)}</td></tr>`).join('')}
     </tbody></table></div></div><p class="small muted">${t('stmt_help')}</p>`;
-  const f = $('#sr', el);
-  $$('input', f).forEach((i) => (i.onchange = () => statementTab(el, e, { from: f.from.value, to: f.to.value })));
+  wireRange($('#sr', el), (r) => { period = r; return statementTab(el, e, r); });
   $('#sx', el).onclick = () => dl(`/export/equipment-statement?equipment_id=${e.id}&from=${s.from}&to=${s.to}`, 'statement.xlsx');
 }
 
 // ---- all machine balances (page: #equipment/balances) ----
-export async function balancesPage(main, q = { from: y0(), to: today() }) {
+// Ticked machines show in the table, its totals, the print and the Excel file. The unticked ones are remembered on this device.
+const hiddenIds = () => { try { return new Set(JSON.parse(localStorage.getItem('bal_hidden')) || []); } catch { return new Set(); } };
+let pickOpen = false;
+export async function balancesPage(main, q = curPeriod()) {
   const s = await api(`/equipment-balances?from=${q.from}&to=${q.to}`);
-  const sum = (k) => s.rows.reduce((a, r) => a + r[k], 0);
-  main.innerHTML = `<div class="ph"><div class="grow"><a href="#equipment" class="small">${t('equipment')}</a><h1>${t('eq_balances')}</h1></div>${xlsBtn('bx')}</div>
+  const hidden = hiddenIds();
+  const shown = () => s.rows.filter((r) => !hidden.has(r.id));
+  main.innerHTML = `<div class="ph"><div class="grow"><a href="#equipment" class="small">${t('equipment')}</a><h1>${t('eq_balances')}</h1></div><button class="btn p" id="pk" aria-expanded="${pickOpen}">${icon('check')} <span id="pkn"></span></button><button class="btn" id="bp">${icon('print')} ${t('print')}</button>${xlsBtn('bx')}</div>
     ${rangeBar('br', s.from, s.to)}
-    <div class="card p0" id="bt">${table(s.rows, [{ label: t('eq_code'), fmt: (r) => `<b>${esc(r.code)}</b>` }, { label: t('eq_name'), k: 'name' }, { label: t('ownership'), fmt: (r) => esc(t(r.ownership || 'owned')) },
-      { label: t('carried'), cls: 'n', fmt: (r) => balTxt(r.opening) }, { label: t('debit'), cls: 'n', fmt: (r) => money(r.debit) }, { label: t('credit'), cls: 'n', fmt: (r) => money(r.credit) }, { label: t('run_balance'), cls: 'n', fmt: (r) => balTxt(r.closing) }],
-    { onRow: true, foot: [{}, { html: `<b>${t('total')}</b>` }, {}, { cls: 'n', html: balTxt(sum('opening')) }, { cls: 'n', html: money(sum('debit')) }, { cls: 'n', html: money(sum('credit')) }, { cls: 'n', html: balTxt(sum('closing')) }] })}</div>`;
-  $$('#bt tbody tr').forEach((tr, i) => (tr.onclick = () => (location.hash = `equipment/${s.rows[i].id}/statement`)));
-  const f = $('#br');
-  $$('input', f).forEach((i) => (i.onchange = () => balancesPage(main, { from: f.from.value, to: f.to.value })));
-  $('#bx').onclick = () => dl(`/export/equipment-balances?from=${s.from}&to=${s.to}`, 'balances.xlsx');
+    <div class="card pick" id="pick" ${pickOpen ? '' : 'hidden'}><div class="ph"><b class="grow">${t('pick_help')}</b><input type="search" id="pq" placeholder="${t('search')}" style="width:220px"><button class="btn sm" data-all="1">${t('pick_all')}</button><button class="btn sm" data-all="">${t('pick_none')}</button></div>
+      <div class="list">${s.rows.map((r) => `<label data-s="${esc(`${r.code} ${r.name}`.toLowerCase())}"><input type="checkbox" value="${r.id}" ${hidden.has(r.id) ? '' : 'checked'}><span><b>${esc(r.code)}</b> ${esc(r.name)}</span></label>`).join('')}</div></div>
+    <div class="card p0" id="bt"></div>`;
+  const cols = [{ label: t('eq_code'), fmt: (r) => `<b>${esc(r.code)}</b>` }, { label: t('eq_name'), k: 'name' }, { label: t('ownership'), fmt: (r) => esc(t(r.ownership || 'owned')) },
+    { label: t('carried'), cls: 'n', fmt: (r) => balTxt(r.opening) }, { label: t('debit'), cls: 'n', fmt: (r) => money(r.debit) }, { label: t('credit'), cls: 'n', fmt: (r) => money(r.credit) }, { label: t('run_balance'), cls: 'n', fmt: (r) => balTxt(r.closing) }];
+  const draw = () => {
+    const rows = shown(), sum = (k) => rows.reduce((a, r) => a + r[k], 0);
+    $('#pkn').textContent = `${t('pick_machines')} (${rows.length} / ${s.rows.length})`;
+    $('#bt').innerHTML = table(rows, cols, { onRow: true, empty: s.rows.length ? t('pick_empty') : undefined, foot: [{}, { html: `<b>${t('total')}</b>` }, {}, { cls: 'n', html: balTxt(sum('opening')) }, { cls: 'n', html: money(sum('debit')) }, { cls: 'n', html: money(sum('credit')) }, { cls: 'n', html: balTxt(sum('closing')) }] });
+    bindRows($('#bt'), rows, (r) => (location.hash = `equipment/${r.id}/statement`));
+    $('#bx').disabled = $('#bp').disabled = !rows.length;
+  };
+  const save = () => { localStorage.setItem('bal_hidden', JSON.stringify([...hidden])); draw(); };
+  const set = (box, on) => { box.checked = on; hidden[on ? 'delete' : 'add'](Number(box.value)); };
+  const boxes = $$('#pick input[type=checkbox]');
+  boxes.forEach((b) => (b.onchange = () => { set(b, b.checked); save(); }));
+  // "All" and "none" apply to the machines that match the search.
+  $$('#pick [data-all]').forEach((b) => (b.onclick = () => { boxes.filter((x) => !x.closest('label').hidden).forEach((x) => set(x, !!b.dataset.all)); save(); }));
+  $('#pq').oninput = (e) => { const v = e.target.value.trim().toLowerCase(); boxes.forEach((x) => { const l = x.closest('label'); l.hidden = !!v && !l.dataset.s.includes(v); }); };
+  $('#pk').onclick = () => { pickOpen = !pickOpen; $('#pick').hidden = !pickOpen; $('#pk').setAttribute('aria-expanded', pickOpen); };
+  wireRange($('#br'), (r) => { period = r; return balancesPage(main, r); });
+  $('#bp').onclick = () => printDoc(t('eq_balances'), $('#bt').innerHTML, { subtitle: `${s.from} – ${s.to}` });
+  $('#bx').onclick = () => dl(`/export/equipment-balances?from=${s.from}&to=${s.to}${shown().length < s.rows.length ? `&ids=${shown().map((r) => r.id).join(',')}` : ''}`, 'balances.xlsx');
+  draw();
 }
 
 // ---- spare parts from the store, inside the maintenance form ----
@@ -131,8 +166,7 @@ export async function partnersCard(el, e, w, q = { from: y0(), to: today() }) {
     <p class="small muted" style="padding:0 16px">${t('work')}: ${num(r.hours)} ${t('hours')} · ${r.days} ${t('days')} · ${t('incomes')} ${money(r.income)} · ${t('expenses')} ${money(r.expense)} · ${t('profit')} <b class="${sgn(r.profit)}">${money(r.profit)}</b></p>
     ${table(rows, [{ label: t('partner'), fmt: (p) => p._co ? `<b>${esc(p.name)}</b>` : esc(p.name) }, { label: t('share'), cls: 'n', fmt: (p) => `${num(p.share_pct)}%` }, { label: t('hours'), cls: 'n', fmt: (p) => num(p.hours) },
       { label: t('incomes'), cls: 'n', fmt: (p) => money(p.income) }, { label: t('expenses'), cls: 'n', fmt: (p) => money(p.expense) }, { label: t('profit'), cls: 'n', fmt: (p) => `<b class="${sgn(p.profit)}">${money(p.profit)}</b>` }])}</div>`;
-  const f = $('#pr', el);
-  $$('input', f).forEach((i) => (i.onchange = () => partnersCard(el, e, w, { from: f.from.value, to: f.to.value })));
+  wireRange($('#pr', el), (r) => partnersCard(el, e, w, r));
   if ($('#pe', el)) $('#pe', el).onclick = () => {
     const m = modal({ title: t('partners'), html: `<p class="small muted" style="margin-top:0">${t('partners_help')}</p><div id="pl"></div><button type="button" class="btn sm" id="pa">${icon('plus')} ${t('add_partner')}</button>`,
       onSubmit: async () => {
@@ -159,8 +193,7 @@ export async function monthlySummaryTab(el, q = { from: y0(), to: today() }) {
       <tbody>${s.months.map((m) => `<tr><td class="nowrap"><b>${esc(m.ym)}</b></td>${cs.map((c) => { const x = m.c[c]; return `<td class="n muted">${curMoney(x.opening, c)}</td><td class="n pos">${x.income ? curMoney(x.income, c) : '—'}</td><td class="n neg">${x.expense ? curMoney(x.expense, c) : '—'}</td><td class="n"><b class="${sgn(x.closing)}">${curMoney(x.closing, c)}</b></td>`; }).join('')}</tr>`).join('')}</tbody>
       <tfoot><tr><td>${t('total')}</td>${cs.map((c) => `<td class="n">${curMoney(s.totals[c].opening, c)}</td><td class="n">${curMoney(s.totals[c].income, c)}</td><td class="n">${curMoney(s.totals[c].expense, c)}</td><td class="n">${curMoney(s.totals[c].closing, c)}</td>`).join('')}</tr></tfoot></table></div></div>
     <p class="small muted">${t('msum_help')}</p>`;
-  const f = $('#mr', el);
-  $$('input', f).forEach((i) => (i.onchange = () => monthlySummaryTab(el, { from: f.from.value, to: f.to.value })));
+  wireRange($('#mr', el), (r) => monthlySummaryTab(el, r));
   $('#mx', el).onclick = () => dl(`/export/monthly-summary?from=${s.from}&to=${s.to}`, 'summary.xlsx');
   if ($('#fxe', el)) $('#fxe', el).onclick = () => modal({ title: t('usd_rate'), fields: [{ name: 'usd_rate', label: `1$ = ? ${t('iqd')}`, type: 'number', required: true, value: fx.usd_rate }],
     onSubmit: async (v) => { await api('/fx-settings', { method: 'PUT', body: v }); toast(t('saved')); monthlySummaryTab(el, q); } });

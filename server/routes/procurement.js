@@ -1,12 +1,15 @@
 // Procurement and stores: materials catalog, suppliers, purchase requests -> approval -> purchase orders -> receipt into stock,
 // stock per site (company locations and project sites), issues to work, transfers, and low-stock alerts.
 import { Router } from 'express';
+import multer from 'multer';
 import { all, get, run, tx, audit, getLists } from '../db.js';
 import { can, has, canSeeProject } from '../auth.js';
 import { todayStr } from '../calc.js';
 import { notify } from '../notify.js';
 import { approverIds } from './contracts.js';
 import { pick, insertSql, updateSql, h, fail, isDate } from '../util.js';
+import { readItems, itemsTemplate, norm, toNumber } from '../itemsimport.js';
+import { baseCurrency } from './extras.js';
 
 export const r = Router();
 const num = (x) => Math.round((Number(x) || 0) * 1000) / 1000;
@@ -28,7 +31,18 @@ const siteKey = (x) => `${x.site_type}:${x.site_ref}`;
 // ---------- catalog & suppliers ----------
 const IF = ['code', 'name', 'unit', 'category', 'min_qty', 'notes', 'active'];
 r.get('/items', can('procurement'), h(() => all(`SELECT i.*, COALESCE((SELECT SUM(qty) FROM stock_moves m WHERE m.item_id = i.id),0) AS stock FROM items i ORDER BY i.category, i.name`)));
-r.post('/items', can('procurement', 'w'), h((req) => { const d = pick(req.body, IF); if (!d.name) fail(400, 'name is required'); const [s, p] = insertSql('items', d); return { id: Number(run(s, ...p).lastInsertRowid) }; }));
+// A new material goes straight into the chosen store; a quantity of 0 still lists it there.
+r.post('/items', can('procurement', 'w'), h((req) => {
+  const b = req.body, d = pick(b, IF); if (!d.name) fail(400, 'name is required');
+  const site = b.site ? parseSite(req.user, b.site) : null, q = num(b.qty);
+  if (q < 0) fail(400, 'invalid quantity');
+  if (q && !site) fail(400, 'store_required');
+  return tx(() => {
+    const [s, p] = insertSql('items', d), id = Number(run(s, ...p).lastInsertRowid);
+    if (site) addMove(id, site, q, 'opening', num(b.unit_cost), 'رصيد افتتاحي', req.user.id);
+    return { id };
+  });
+}));
 r.put('/items/:id', can('procurement', 'w'), h((req) => { const d = pick(req.body, IF); if (Object.keys(d).length) { const [s, p] = updateSql('items', d, req.params.id); run(s, ...p); } return { ok: true }; }));
 r.delete('/items/:id', can('procurement', 'w'), h((req) => {
   if (get('SELECT id FROM stock_moves WHERE item_id = ? LIMIT 1', req.params.id)) { run('UPDATE items SET active = 0 WHERE id = ?', req.params.id); return { ok: true, archived: true }; }
@@ -45,10 +59,83 @@ r.delete('/suppliers/:id', can('procurement', 'w'), h((req) => {
 }));
 
 // Sites the user can pick for requests and stock.
-r.get('/sites', h((req) => [
+const userSites = (user) => [
   ...getLists().locations.map((n) => ({ key: 'location:' + n, name: n, type: 'location' })),
-  ...all("SELECT id, name FROM projects WHERE status != 'completed' ORDER BY name").filter((p) => canSeeProject(req.user, p.id)).map((p) => ({ key: 'project:' + p.id, name: p.name, type: 'project' })),
-]));
+  ...all("SELECT id, name FROM projects WHERE status != 'completed' ORDER BY name").filter((p) => canSeeProject(user, p.id)).map((p) => ({ key: 'project:' + p.id, name: p.name, type: 'project' })),
+];
+r.get('/sites', h((req) => userSites(req.user)));
+
+// Adds or removes stock directly (opening balance, count correction, Excel).
+const addMove = (item, s, qty, kind, cost, note, uid, date = todayStr()) => run('INSERT INTO stock_moves(item_id,site_type,site_ref,site_name,date,qty,kind,unit_cost,note,created_by) VALUES(?,?,?,?,?,?,?,?,?,?)',
+  item, s.site_type, s.site_ref, s.site_name, date, qty, kind, cost || 0, note || null, uid);
+const avgCost = (item) => get('SELECT SUM(qty*unit_cost)/NULLIF(SUM(qty),0) c FROM stock_moves WHERE item_id = ? AND qty > 0', item).c || 0;
+
+// ---------- materials from Excel ----------
+const xlsx = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
+r.get('/items/template', can('procurement', 'w'), h(async (req, res) => {
+  const buf = await itemsTemplate(userSites(req.user).map((s) => s.name), baseCurrency());
+  res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent('نموذج المواد.xlsx')}` }).send(Buffer.from(buf));
+}));
+r.post('/items/import/read', can('procurement', 'w'), xlsx.single('file'), h(async (req) => {
+  if (!req.file) fail(400, 'xlsx_only');
+  let rows;
+  try { rows = await readItems(req.file.buffer); } catch { fail(400, 'xlsx_only'); }
+  if (!rows) fail(400, 'no_name_column');
+  if (!rows.length) fail(400, 'no_rows');
+  if (rows.length > 3000) fail(400, 'too_many_rows');
+  const sites = userSites(req.user);
+  for (const x of rows) x.site = { text: x.site || '', key: sites.find((s) => norm(s.name) === norm(x.site))?.key || null };
+  return { rows: rows.map(({ site, ...x }) => ({ ...x, site: site.key, store_text: site.key ? '' : site.text })) };
+}));
+
+// What each row will do: a new material or an existing one (matched by code, else by name), and the store balance before and after.
+function planImport(user, rows, mode) {
+  const items = all('SELECT * FROM items'), byCode = new Map(), byName = new Map(), bal = new Map(), sites = new Map();
+  const index = (i) => { if (i.code && !byCode.has(norm(i.code))) byCode.set(norm(i.code), i); if (!byName.has(norm(i.name))) byName.set(norm(i.name), i); };
+  items.sort((a, b) => (b.active !== 0) - (a.active !== 0)).forEach(index);
+  for (const x of all('SELECT item_id, site_type, site_ref, SUM(qty) q FROM stock_moves GROUP BY item_id, site_type, site_ref')) bal.set(`${x.item_id}|${siteKey(x)}`, x.q);
+  return rows.map((x, i) => {
+    const o = { n: x.n, code: String(x.code || '').trim() || null, name: String(x.name || '').trim(), unit: x.unit || null, category: x.category || null, notes: x.notes || null, site: x.site || null, store_text: x.store_text || '' };
+    const errs = [];
+    for (const k of ['qty', 'unit_cost', 'min_qty']) { const v = toNumber(x[k]); if (v != null && !(v >= 0 && Number.isFinite(v))) { errs.push('bad_' + k); o[k] = null; } else o[k] = v == null ? null : num(v); }
+    const c = o.code && byCode.get(norm(o.code));
+    let it = c || (o.name && byName.get(norm(o.name)));
+    if (!o.name && c) o.name = c.name;
+    if (!o.name) errs.push('no_name');
+    else if (c && norm(c.name) !== norm(o.name)) { errs.push('code_used'); o.other = c.name; }
+    else if (!c && it && o.code && it.code) it = null; // same name under another code: a different material
+    if (!o.site) errs.push(o.store_text ? 'unknown_store' : 'no_store');
+    else { if (!sites.has(o.site)) { try { sites.set(o.site, parseSite(user, o.site)); } catch { sites.set(o.site, null); } } if (!sites.get(o.site)) errs.push('unknown_store'); }
+    if (errs.length) return { ...o, errors: errs };
+    if (!it) { it = { id: 'new' + i, code: o.code, name: o.name }; index(it); o.is_new = true; }
+    o.ref = it.id;
+    const k = `${it.id}|${o.site}`;
+    o.listed = bal.has(k); o.before = num(bal.get(k) || 0);
+    o.after = o.qty == null ? o.before : mode === 'set' ? o.qty : num(o.before + o.qty);
+    bal.set(k, o.after);
+    return { ...o, errors: errs };
+  });
+}
+r.post('/items/import', can('procurement', 'w'), h((req) => {
+  const b = req.body, mode = b.mode === 'set' ? 'set' : 'add', rows = Array.isArray(b.rows) ? b.rows.slice(0, 3000) : [];
+  if (b.dry) return { rows: planImport(req.user, rows, mode) };
+  return tx(() => {
+    const plan = planImport(req.user, rows, mode);
+    if (!plan.length || plan.some((x) => x.errors.length)) fail(400, 'import_errors');
+    const ids = new Map(); let created = 0;
+    for (const x of plan) {
+      let id = ids.get(x.ref) ?? x.ref;
+      if (x.is_new) {
+        const [s, p] = insertSql('items', pick(x, ['code', 'name', 'unit', 'category', 'min_qty', 'notes']));
+        id = Number(run(s, ...p).lastInsertRowid); ids.set(x.ref, id); created++;
+      } else run(`UPDATE items SET active = 1, code = COALESCE(code, ?), unit = COALESCE(unit, ?), category = COALESCE(category, ?), min_qty = CASE WHEN COALESCE(min_qty, 0) = 0 THEN COALESCE(?, min_qty) ELSE min_qty END, notes = COALESCE(notes, ?) WHERE id = ?`, x.code, x.unit, x.category, x.min_qty, x.notes, id);
+      const d = num(x.after - x.before);
+      if (d || !x.listed) addMove(id, parseSite(req.user, x.site), d, x.listed ? 'adjust' : 'opening', x.unit_cost ?? avgCost(id), 'من ملف Excel', req.user.id);
+    }
+    audit(req.user.id, 'import', 'items', null, `${plan.length}`);
+    return { created, updated: plan.length - created };
+  });
+}));
 
 // ---------- purchase requests ----------
 const cleanLines = (lines, priceKey) => {
@@ -214,7 +301,7 @@ r.post('/stock/transfer', can('procurement', 'w'), h((req) => {
   if (siteKey(from) === siteKey(to)) fail(400, 'same site');
   if (!(q > 0)) fail(400, 'invalid quantity');
   if (q > balanceAt(b.item_id, from) + 1e-9) fail(400, 'not_enough_stock');
-  const cost = get('SELECT SUM(qty*unit_cost)/NULLIF(SUM(qty),0) c FROM stock_moves WHERE item_id = ? AND qty > 0', b.item_id).c || 0;
+  const cost = avgCost(b.item_id);
   tx(() => {
     run("INSERT INTO stock_moves(item_id,site_type,site_ref,site_name,date,qty,kind,unit_cost,note,created_by) VALUES(?,?,?,?,?,?,'transfer_out',?,?,?)", b.item_id, from.site_type, from.site_ref, from.site_name, date, -q, cost, `إلى ${to.site_name}${b.note ? ' - ' + b.note : ''}`, req.user.id);
     run("INSERT INTO stock_moves(item_id,site_type,site_ref,site_name,date,qty,kind,unit_cost,note,created_by) VALUES(?,?,?,?,?,?,'transfer_in',?,?,?)", b.item_id, to.site_type, to.site_ref, to.site_name, date, q, cost, `من ${from.site_name}${b.note ? ' - ' + b.note : ''}`, req.user.id);
@@ -225,7 +312,7 @@ r.post('/stock/adjust', can('procurement', 'w'), h((req) => {
   const b = req.body, s = parseSite(req.user, b.site), q = num(b.qty);
   if (!q) fail(400, 'invalid quantity');
   if (q < 0 && -q > balanceAt(b.item_id, s) + 1e-9) fail(400, 'not_enough_stock');
-  run("INSERT INTO stock_moves(item_id,site_type,site_ref,site_name,date,qty,kind,unit_cost,note,created_by) VALUES(?,?,?,?,?,?,'adjust',?,?,?)",
-    b.item_id, s.site_type, s.site_ref, s.site_name, isDate(b.date) ? b.date : todayStr(), q, num(b.unit_cost), b.note || null, req.user.id);
+  // No price typed: keep the material's average, so its value is not dragged down.
+  addMove(b.item_id, s, q, 'adjust', b.unit_cost == null || b.unit_cost === '' ? avgCost(b.item_id) : num(b.unit_cost), b.note, req.user.id, isDate(b.date) ? b.date : todayStr());
   return { ok: true };
 }));

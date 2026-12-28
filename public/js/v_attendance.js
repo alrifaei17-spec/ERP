@@ -35,6 +35,18 @@ export function locate() {
   });
 }
 
+// Shown when no work site has its circle on the map yet: says why check-in is not possible, and lets whoever may set it do so here.
+export function setupNote(el, d, done) {
+  const s = d.sites.find((x) => x.can_edit) || d.sites[0];
+  if (!s || d.open || d.sites.some((x) => x.lat != null && x.radius)) return null;
+  const edit = () => geoEditor({ name: s.name }, (v) => api(s.type === 'location' ? '/geofences/location' : '/geofences/project/' + s.ref, { method: 'PUT', body: s.type === 'location' ? { ...v, name: s.name } : v }), done);
+  el.innerHTML = `<div class="al orange att-setup"><span>${s.can_edit ? `${t('att_setup_admin')} <b>${esc(s.name)}</b>` : t('att_site_not_set')}</span>${s.can_edit ? `<button type="button" class="btn sm o">${icon('pin')} ${t('att_setup_btn')}</button>` : ''}</div>`;
+  if (s.can_edit) $('button', el).onclick = edit;
+  return s.can_edit ? edit : () => toast(t('att_unset'));
+}
+// Sites that are ready for check-in come first in the list.
+export const readyFirst = (d) => d.sites.sort((a, b) => (b.lat != null && !!b.radius) - (a.lat != null && !!a.radius));
+
 const mu = () => (getLang() === 'ar' ? 'م' : 'm');
 const hm = (s) => (s ? String(s).slice(11, 16) : '—');
 const hrs = (x) => (x == null ? '—' : `${Math.floor(x)}:${String(Math.round((x % 1) * 60)).padStart(2, '0')}`);
@@ -43,7 +55,7 @@ const hrs = (x) => (x == null ? '—' : `${Math.floor(x)}:${String(Math.round((x
 async function me(el) {
   const d = await api('/attendance/me');
   const open = d.open;
-  const ready = d.sites.filter((s) => s.lat != null && s.radius);
+  readyFirst(d);
   el.innerHTML = `<div class="att-card card">
     <div class="att-clock" id="clk"></div><div class="muted small">${esc(d.today)}</div>
     ${open ? `<p class="att-state in">${icon('pin')} ${t('att_in_since')} <b>${hm(open.check_in)}</b> · ${esc(open.site_name)}</p>`
@@ -51,8 +63,8 @@ async function me(el) {
     ${!open && d.sites.length > 1 ? `<label class="f" style="max-width:340px;margin:0 auto 12px">${t('att_site')}<select id="st">${d.sites.map((s) => `<option value="${s.type}|${esc(s.ref)}">${esc(s.name)}${s.lat == null ? ' — ' + t('att_unset') : ''}</option>`).join('')}</select></label>`
       : !open && d.sites.length === 1 ? `<p class="muted">${t('att_site')}: <b>${esc(d.sites[0].name)}</b>${d.sites[0].lat == null ? ` <span class="chip red">${t('att_unset')}</span>` : ` <span class="chip">${t('radius')} ${d.sites[0].radius} ${mu()}</span>`}</p>` : ''}
     ${!d.sites.length ? `<p class="err">${t('att_no_site')}</p>` : ''}
-    <button class="btn p att-btn ${open ? 'out' : ''}" id="go" ${!open && !ready.length ? 'disabled' : ''}>${icon(open ? 'x' : 'pin')} ${t(open ? 'check_out' : 'check_in')}</button>
-    <p class="err" id="ae" hidden></p><p class="small muted">${t('att_hint')}</p></div>
+    <button class="btn p att-btn ${open ? 'out' : ''}" id="go" ${!open && !d.sites.length ? 'disabled' : ''}>${icon(open ? 'x' : 'pin')} ${t(open ? 'check_out' : 'check_in')}</button>
+    <div id="asn"></div><p class="err" id="ae" hidden></p><p class="small muted">${t('att_hint')}</p></div>
     <div id="mylv"></div>
     <div class="card p0"><h2 style="padding:14px 16px 0">${t('att_history')}</h2>${table(d.history, [
       { label: t('date'), k: 'date' }, { label: t('att_site'), k: 'site_name' }, { label: t('check_in'), fmt: (r) => hm(r.check_in) }, { label: t('check_out'), fmt: (r) => hm(r.check_out) },
@@ -60,7 +72,9 @@ async function me(el) {
   const tick = () => { const c = $('#clk'); if (!c) return clearInterval(iv); c.textContent = new Date().toLocaleTimeString(getLang() === 'ar' ? 'ar-IQ' : 'en-GB', { hour: '2-digit', minute: '2-digit' }); };
   const iv = setInterval(tick, 15000); tick();
   myLeaveCard($('#mylv')).catch(() => {});
+  const setup = setupNote($('#asn'), d, () => me(el));
   $('#go').onclick = async () => {
+    if (setup) return setup();
     const b = $('#go'), er = $('#ae'); er.hidden = true; b.disabled = true; const txt = b.innerHTML; b.textContent = t('att_locating');
     try {
       const pos = await locate();
@@ -140,6 +154,9 @@ export function loadLeaflet() {
   }));
 }
 
+// The map images. The policy is also set on each image, so a proxy that changes the page headers does not get the map blocked.
+export const addTiles = (L, map) => L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>', referrerPolicy: 'strict-origin-when-cross-origin' }).addTo(map);
+
 export async function geoEditor(site, save, done) {
   const m = modal({
     title: `${t('att_set_site')}: ${site.name}`, wide: true,
@@ -164,7 +181,7 @@ export async function geoEditor(site, save, done) {
   if (L && m.el.isConnected) {
     const start = site.lat != null ? [site.lat, site.lng] : [33.3152, 44.3661];
     map = L.map($('#gm', m.el)).setView(start, site.lat != null ? 16 : 11);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
+    addTiles(L, map);
     map.on('click', (e) => { f.lat.value = e.latlng.lat.toFixed(6); f.lng.value = e.latlng.lng.toFixed(6); draw(false); });
     setTimeout(() => { map.invalidateSize(); draw(true); }, 60);
   }

@@ -1,7 +1,7 @@
 // Fleet extras and documents: fuel log per machine, fleet fuel report, fleet map (GPS), document archive with expiry alerts.
 import { t } from './i18n.js';
 import { $, $$, esc, api, state, can, modal, toast, table, bindRows, today, money, num, icon, confirmDel, img, fdt, projectsList } from './core.js';
-import { loadLeaflet } from './v_attendance.js';
+import { loadLeaflet, addTiles } from './v_attendance.js';
 
 const r1 = (x) => (x == null ? '—' : (Math.round(x * 10) / 10).toFixed(1));
 const flagChip = (f) => (f === 'high' ? `<span class="chip red">${t('fuel_high')}</span>` : f === 'no_hours' ? `<span class="chip orange">${t('fuel_no_hours')}</span>` : '');
@@ -56,7 +56,7 @@ export async function fleetMap(main) {
   const L = await loadLeaflet().catch(() => null);
   if (!L || !$('#fm')) return;
   const map = L.map($('#fm'));
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
+  addTiles(L, map);
   const col = { working: '#15803d', idle: '#d97706', maintenance: '#f26b1d', broken: '#c62828' };
   const pts = list.map((e) => {
     L.circleMarker([e.gps_lat, e.gps_lng], { radius: 8, color: '#fff', weight: 2, fillColor: col[e.status] || '#64748b', fillOpacity: 1 }).addTo(map)
