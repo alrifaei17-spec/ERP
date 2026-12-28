@@ -89,22 +89,26 @@ export function readForm(form, fields) {
   }
   return out;
 }
-export function modal({ title, html = '', fields, values = {}, onSubmit, okText, wide, noFooter }) {
+export function modal({ title, html = '', fields, values = {}, onSubmit, okText, cancelText, wide, noFooter }) {
   const ov = document.createElement('div'); ov.className = 'ov';
   ov.innerHTML = `<form class="md ${wide ? 'wide' : ''}" novalidate><header><h3>${esc(title)}</h3><button type="button" class="ib" data-x aria-label="${t('close')}">${icon('x')}</button></header>
     <div class="bd"><p class="err" hidden></p>${html}${fields ? `<div class="fg">${fields.map((f) => fieldHtml(f, values[f.name])).join('')}</div>` : ''}</div>
-    ${noFooter ? '' : `<footer><button class="btn p" type="submit">${esc(okText || t('save'))}</button><button class="btn" type="button" data-x>${t('cancel')}</button></footer>`}</form>`;
+    ${noFooter ? '' : `<footer><button class="btn p" type="submit">${esc(okText || t('save'))}</button><button class="btn" type="button" data-x>${esc(cancelText || t('cancel'))}</button></footer>`}</form>`;
   document.body.append(ov);
   const form = $('form', ov), err = $('.err', ov);
   const close = () => ov.remove();
-  $$('[data-x]', ov).forEach((b) => (b.onclick = close));
-  ov.addEventListener('mousedown', (e) => { if (e.target === ov) close(); });
+  // A click outside closes only read-only windows, never a form. Closing a form with typed data asks first.
+  let dirty = false;
+  form.addEventListener('input', () => (dirty = true));
+  const ask = () => (dirty && !noFooter ? modal({ title: t('discard_q'), html: `<p>${t('discard_help')}</p>`, okText: t('discard_yes'), cancelText: t('discard_no'), onSubmit: close }) : close());
+  $$('[data-x]', ov).forEach((b) => (b.onclick = ask));
+  if (noFooter) ov.addEventListener('mousedown', (e) => { if (e.target === ov) close(); });
   form.onsubmit = async (e) => {
     e.preventDefault();
     if (!form.checkValidity()) { form.reportValidity(); return; }
     const btn = $('[type=submit]', form); btn.disabled = true; err.hidden = true;
     try { const r = await onSubmit(fields ? readForm(form, fields) : null, form); if (r !== false) close(); }
-    catch (x) { err.textContent = x.message; err.hidden = false; }
+    catch (x) { err.textContent = x.message; err.hidden = false; err.scrollIntoView({ block: 'nearest' }); }
     finally { btn.disabled = false; }
   };
   setTimeout(() => $('input:not([type=hidden]),select,textarea', form)?.focus(), 30);

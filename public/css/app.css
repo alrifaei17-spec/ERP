@@ -101,12 +101,14 @@ input[type=checkbox]{width:18px;height:18px;min-height:0}
 .tabs button.on{color:var(--pri);border-color:var(--pri)}
 
 /* modal, drawer, toast */
-.ov{position:fixed;inset:0;background:#0d1b2e80;z-index:100;display:flex;justify-content:center;align-items:flex-start;padding:5vh 14px;overflow:auto}
-.md{background:var(--card);border-radius:14px;width:min(720px,100%);box-shadow:0 20px 60px #0005}
+.ov{position:fixed;inset:0;background:#0d1b2e80;z-index:100;display:flex;justify-content:center;align-items:flex-start;padding:4vh 14px;overflow:auto}
+/* the title and the save button stay in view; only the fields scroll */
+.md{display:flex;flex-direction:column;max-height:92vh;max-height:92dvh;background:var(--card);border-radius:14px;width:min(720px,100%);box-shadow:0 20px 60px #0005}
 .md.wide{width:min(1000px,100%)}
 .md header{display:flex;align-items:center;padding:16px 20px;border-bottom:1px solid var(--line)}
 .md header h3{margin:0;margin-inline-end:auto}
-.md .bd{padding:18px 20px}
+.md>header,.md>footer{flex:none}
+.md .bd{padding:18px 20px;overflow:auto;flex:1 1 auto;min-height:0;overscroll-behavior:contain}
 .md footer{display:flex;gap:8px;padding:14px 20px;border-top:1px solid var(--line)}
 .err{color:var(--bad);font-size:14px;margin:0 0 10px}
 .drawer{position:fixed;inset-block:0;inset-inline-end:0;width:min(400px,100%);background:var(--card);z-index:90;box-shadow:0 0 40px #0003;display:flex;flex-direction:column}
@@ -270,3 +272,17 @@ table.lines input{width:100%}
 table.stmt tr.mo td{background:#f8fafc;font-weight:600}table.stmt tr.mt td{background:#f1f5f9;font-weight:600;border-bottom:2px solid var(--line)}
 table.msum th.c{text-align:center;border-inline-start:1px solid var(--line)}table.msum td:nth-child(4n+2),table.msum th:nth-child(4n+2){border-inline-start:1px solid var(--line)}
 .parts-ed{margin-top:14px;border-top:1px dashed var(--line);padding-top:10px}.parts-ed h3 svg{width:18px;height:18px;vertical-align:-3px}
+
+/* period bar, machine picker, machine switcher */
+.presets{display:flex;gap:6px;flex-wrap:wrap;align-self:flex-end}
+.presets .on{background:var(--pri-soft);border-color:var(--pri);color:var(--pri)}
+.pick{margin-bottom:14px}
+.pick .ph{margin-bottom:10px;align-items:center}
+.pick .list{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:4px 14px;max-height:260px;overflow:auto}
+.pick .list label{display:flex;align-items:center;gap:8px;padding:6px 4px;cursor:pointer}
+.eqnav{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.eqnav select{width:auto;flex:0 1 340px}
+.imp-bad td{background:var(--bad-soft)}
+.imp select{min-width:150px;min-height:34px;padding:4px 8px}
+.att-setup{margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.att-setup>span{flex:1 1 260px}

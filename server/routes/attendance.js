@@ -86,6 +86,7 @@ r.put('/geofences/location', h((req) => {
 // ---- check in / out ----
 r.get('/attendance/me', h((req) => {
   const { sites, employee } = allowedSites(req.user);
+  for (const s of sites) s.can_edit = s.type === 'location' ? has(req.user, 'settings', 'w') : canSetProject(req.user, get('SELECT * FROM projects WHERE id = ?', s.ref));
   const open = get('SELECT * FROM attendance WHERE user_id = ? AND check_out IS NULL ORDER BY id DESC LIMIT 1', req.user.id);
   const history = all('SELECT * FROM attendance WHERE user_id = ? ORDER BY id DESC LIMIT 30', req.user.id);
   return { sites, employee: employee ? { id: employee.id, name: employee.name } : null, open, history, today: todayStr() };

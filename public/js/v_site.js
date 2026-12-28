@@ -6,7 +6,7 @@ import { $, $$, esc, api, icon, toast, can, state, modal, today, projectsList } 
 import { listOps, removeOp, flush, onQueueChange } from './offline.js';
 import { reportForm } from './v_reports.js';
 import { prForm } from './v_procure.js';
-import { locate, attErr } from './v_attendance.js';
+import { locate, attErr, setupNote, readyFirst } from './v_attendance.js';
 import { setTitle } from './app.js';
 
 let installEvt = null, siteProject = null; // project of the site the person checks in at
@@ -53,16 +53,18 @@ async function attCard(el) {
   let open = !!d.open;
   for (const o of pend) open = o.path.endsWith('check-in');
   const last = pend[pend.length - 1];
-  const ready = d.sites.filter((s) => s.lat != null && s.radius);
+  readyFirst(d);
   const ps = d.open?.site_type === 'project' ? d.open.site_ref : d.sites.find((s) => s.type === 'project')?.ref;
   if (ps) siteProject = Number(ps);
   el.innerHTML = `<div class="att-row"><div>${open ? `<b class="pos">${icon('pin')} ${t('att_in_since')} ${hm(last?.path.endsWith('check-in') ? last.created : d.open?.check_in)}</b><div class="small muted">${esc(d.open?.site_name || d.sites[0]?.name || '')}</div>`
       : `<b>${t('att_not_in')}</b><div class="small muted">${esc(d.sites.map((s) => s.name).join('، ') || t('att_no_site'))}</div>`}
       ${pend.length ? `<div class="small" style="color:var(--acc)">${t('att_waiting_sync')}</div>` : ''}</div>
-    <button class="btn p att-btn sm ${open ? 'out' : ''}" id="sgo" ${!open && !ready.length ? 'disabled' : ''}>${icon(open ? 'x' : 'pin')} ${t(open ? 'check_out' : 'check_in')}</button></div>
+    <button class="btn p att-btn sm ${open ? 'out' : ''}" id="sgo" ${!open && !d.sites.length ? 'disabled' : ''}>${icon(open ? 'x' : 'pin')} ${t(open ? 'check_out' : 'check_in')}</button></div>
     ${!open && d.sites.length > 1 ? `<select id="sst" style="margin-top:10px">${d.sites.map((s) => `<option value="${s.type}|${esc(s.ref)}">${esc(s.name)}</option>`).join('')}</select>` : ''}
-    <p class="err" id="sae" hidden></p>`;
+    <div id="ssn"></div><p class="err" id="sae" hidden></p>`;
+  const setup = open ? null : setupNote($('#ssn', el), d, () => attCard(el));
   $('#sgo', el).onclick = async () => {
+    if (setup) return setup();
     const b = $('#sgo', el), er = $('#sae', el); er.hidden = true; b.disabled = true; b.textContent = t('att_locating');
     try {
       const pos = await locate();

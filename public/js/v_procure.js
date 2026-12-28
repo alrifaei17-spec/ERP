@@ -1,5 +1,6 @@
 // Procurement & stores: purchase requests, purchase orders, stock per site, materials catalog, suppliers.
 import { t } from './i18n.js';
+import { download } from './v_eqx.js';
 import { $, $$, esc, api, state, can, modal, toast, table, bindRows, today, money, num, icon, confirmDel, printDoc, fdt } from './core.js';
 
 const PS = { pending: 'orange', approved: 'blue', rejected: 'red', ordered: 'green', sent: 'orange', partial: 'blue', received: 'green', cancelled: '' };
@@ -153,7 +154,7 @@ async function stockView(el) {
   const w = can('procurement', 'w');
   el.innerHTML = `<div class="filters"><select id="fs"><option value="">${t('all_sites')}</option>${ss.map((s) => `<option value="${esc(s.key)}">${esc(s.name)}</option>`).join('')}</select>
     <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="lo"> ${t('low_only')}</label>
-    <span style="margin-inline-start:auto;display:flex;gap:8px"><button class="btn" id="is">${t('issue_material')}</button>${w ? `<button class="btn" id="tr">${t('transfer')}</button><button class="btn" id="ad">${t('adjust')}</button>` : ''}<button class="btn" id="mv">${t('stock_moves')}</button>${can('settings', 'w') ? `<button class="btn" id="nst">${icon('plus')} ${t('new_store')}</button>` : ''}</span></div>
+    <span style="margin-inline-start:auto;display:flex;gap:8px;flex-wrap:wrap">${w ? `<button class="btn p" id="ni">${icon('plus')} ${t('new_item')}</button><button class="btn" id="im">${icon('up')} ${t('import_xlsx')}</button>` : ''}<button class="btn" id="is">${t('issue_material')}</button>${w ? `<button class="btn" id="tr">${t('transfer')}</button><button class="btn" id="ad">${t('adjust')}</button>` : ''}<button class="btn" id="mv">${t('stock_moves')}</button>${can('settings', 'w') ? `<button class="btn" id="nst">${icon('plus')} ${t('new_store')}</button>` : ''}</span></div>
     <div id="sk"></div>`;
   const draw = () => {
     const f = $('#fs').value, lo = $('#lo').checked, list = rows.filter((r) => (!f || r.site === f) && (!lo || r.low));
@@ -176,6 +177,7 @@ async function stockView(el) {
     onSubmit: async (v) => { await api('/stock/transfer', { method: 'POST', body: v }); done(); } });
   if ($('#ad')) $('#ad').onclick = () => modal({ title: t('adjust'), html: `<p class="small muted" style="margin-top:0">${t('adjust_help')}</p>`, fields: [siteField('site', t('site')), itemField, { name: 'qty', label: t('qty_change'), type: 'number', required: true }, { name: 'unit_cost', label: t('unit_price'), type: 'number' }, { name: 'note', label: t('notes'), required: true }],
     onSubmit: async (v) => { await api('/stock/adjust', { method: 'POST', body: v }); done(); } });
+  if ($('#ni')) { $('#ni').onclick = () => itemForm(ss, 'stock', $('#fs').value); $('#im').onclick = () => importForm(ss, 'stock', $('#fs').value); }
   $('#mv').onclick = async () => {
     const mv = await api('/stock/moves' + ($('#fs').value ? '?site=' + encodeURIComponent($('#fs').value) : ''));
     modal({ title: t('stock_moves'), wide: true, noFooter: true, html: table(mv, [{ label: t('date'), k: 'date' }, { label: t('item'), k: 'item' }, { label: t('site'), k: 'site_name' }, { label: t('kind'), fmt: (x) => esc(t('mk_' + x.kind)) },
@@ -184,19 +186,88 @@ async function stockView(el) {
 }
 
 // ---- catalog & suppliers ----
-async function itemsView(el) {
-  const its = await api('/items');
-  const fields = [{ name: 'code', label: t('code') }, { name: 'name', label: t('name'), required: true }, { name: 'unit', label: t('unit') }, { name: 'category', label: t('category') },
-    { name: 'min_qty', label: t('min_qty'), type: 'number', help: t('min_qty_help') }, { name: 'notes', label: t('notes'), type: 'textarea' }];
-  el.innerHTML = `<div class="filters"><input type="search" id="q" placeholder="${t('search')}"><button class="btn p" id="ni" style="margin-inline-start:auto">${icon('plus')} ${t('new_item')}</button></div><div class="card p0" id="il"></div>`;
-  const draw = (q = '') => {
-    const list = its.filter((i) => i.active && (!q || `${i.name} ${i.code} ${i.category}`.includes(q)));
-    $('#il').innerHTML = table(list, [{ label: t('code'), k: 'code' }, { label: t('name'), fmt: (i) => `<b>${esc(i.name)}</b>` }, { label: t('unit'), k: 'unit' }, { label: t('category'), k: 'category' },
-      { label: t('min_qty'), cls: 'n', fmt: (i) => (i.min_qty ? num(i.min_qty) : '—') }, { label: t('total_stock'), cls: 'n', fmt: (i) => num(i.stock) }], { onRow: true });
-    bindRows($('#il'), list, (i) => modal({ title: i.name, fields, values: i, onSubmit: async (v) => { await api('/items/' + i.id, { method: 'PUT', body: v }); toast(t('saved')); procurement($('#main'), ['items']); } }));
+const ITEM_FIELDS = () => [{ name: 'name', label: t('name'), required: true }, { name: 'code', label: t('code') }, { name: 'unit', label: t('unit') }, { name: 'category', label: t('category') },
+  { name: 'min_qty', label: t('min_qty'), type: 'number', help: t('min_qty_help') }];
+const NOTES = () => ({ name: 'notes', label: t('notes'), type: 'textarea' });
+const storeOpts = (ss) => ss.map((s) => [s.key, s.type === 'project' ? `${s.name} (${t('project')})` : s.name]);
+// The store of a new material: always asked, unless there is only one.
+const storeField = (ss, value, required = true) => ({ name: 'site', label: t('store'), type: 'select', required, blank: t('choose_store'), options: storeOpts(ss), value: value || (required && ss.length === 1 ? ss[0].key : '') });
+
+function itemForm(ss, tab, site) {
+  modal({ title: t('new_item'), html: `<p class="small muted" style="margin-top:0">${t('new_item_help')}</p>`, fields: [storeField(ss, site), ...ITEM_FIELDS(),
+    { name: 'qty', label: t('opening_qty'), type: 'number', attrs: 'min="0"' }, { name: 'unit_cost', label: t('unit_price'), type: 'number', attrs: 'min="0"' }, NOTES()],
+  onSubmit: async (v) => { await api('/items', { method: 'POST', body: v }); toast(t('saved')); procurement($('#main'), [tab]); } });
+}
+
+// Many materials at once from an Excel file: read it, show what will happen to each row, then save.
+function importForm(ss, tab, site) {
+  let rows = null, plan = [];
+  const m = modal({ title: t('import_xlsx'), wide: true, okText: t('import_do'), html: `<p style="margin-top:0">${t('import_help')} <a href="#" data-tpl>${icon('down2').replace('<svg', '<svg width="15" height="15"')} ${t('import_tpl')}</a></p>
+      <div class="fg"><label class="f">${t('import_file')}<input type="file" data-file accept=".xlsx"></label>
+        <label class="f">${t('import_store')}<select data-site><option value="">${t('choose_store')}</option>${storeOpts(ss).map(([k, l]) => `<option value="${esc(k)}" ${k === site || ss.length === 1 ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+        <label class="f">${t('import_mode')}<select data-mode><option value="add">${t('import_add')}</option><option value="set">${t('import_set')}</option></select></label></div>
+      <div data-pv style="margin-top:14px"></div>`,
+    onSubmit: async () => {
+      const ok = plan.filter((x) => !x.errors.length).map((x) => x.i);
+      const r = await api('/items/import', { method: 'POST', body: { mode: mode.value, rows: payload().filter((_, i) => ok.includes(i)) } });
+      toast(t('import_done').replace('{a}', r.created).replace('{b}', r.updated)); procurement($('#main'), [tab]);
+    } });
+  const file = $('[data-file]', m.el), store = $('[data-site]', m.el), mode = $('[data-mode]', m.el), pv = $('[data-pv]', m.el), btn = $('[type=submit]', m.el), err = $('.err', m.el);
+  btn.disabled = true;
+  const show = (e) => { err.textContent = e?.message || ''; err.hidden = !e; };
+  // Rows whose store cell is empty go to the store chosen above; a store name the system does not know is never guessed.
+  const payload = () => rows.map((r) => ({ ...r, site: r.site || (r.store_text ? null : store.value) || null }));
+  const draw = async () => {
+    if (!rows) return;
+    btn.disabled = true;
+    try { plan = (await api('/items/import', { method: 'POST', body: { dry: true, mode: mode.value, rows: payload() } })).rows.map((x, i) => ({ ...x, i })); show(); } catch (e) { return show(e); }
+    const bad = plan.filter((x) => x.errors.length), ok = plan.length - bad.length, fresh = plan.filter((x) => x.is_new).length;
+    const list = [...bad, ...plan.filter((x) => !x.errors.length)];
+    pv.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><span class="chip green">${t('import_new')}: ${fresh}</span><span class="chip blue">${t('import_exist')}: ${ok - fresh}</span>${bad.length ? `<span class="chip red">${t('import_bad')}: ${bad.length}</span>` : ''}</div>
+      <div class="tw imp" style="max-height:44vh;overflow:auto"><table class="stack"><thead><tr><th>${t('import_row')}</th><th>${t('item')}</th><th>${t('store')}</th><th class="n">${t('qty')}</th><th class="n">${t('import_balance')}</th><th class="n">${t('unit_price')}</th><th>${t('status')}</th></tr></thead><tbody>
+      ${list.map((x) => `<tr class="${x.errors.length ? 'imp-bad' : ''}"><td data-l="${t('import_row')}">${x.n}</td><td data-l="${t('item')}"><span><b>${esc(x.name || '—')}</b>${x.code ? ` <span class="small muted">${esc(x.code)}</span>` : ''}</span></td>
+        <td data-l="${t('store')}"><select data-row="${x.i}"><option value="">${esc(x.store_text || t('choose_store'))}</option>${storeOpts(ss).map(([k, l]) => `<option value="${esc(k)}" ${k === x.site ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></td>
+        <td class="n" data-l="${t('qty')}">${x.qty == null ? '—' : `${qn(x.qty)} ${esc(x.unit || '')}`}</td><td class="n" data-l="${t('import_balance')}">${x.errors.length ? '—' : `<bdi dir="ltr">${qn(x.before)} → <b>${qn(x.after)}</b></bdi>`}</td><td class="n" data-l="${t('unit_price')}">${x.unit_cost == null ? '—' : money(x.unit_cost)}</td>
+        <td data-l="${t('status')}">${x.errors.length ? `<span class="neg small">${x.errors.map((k) => esc(t('imp_' + k)) + (k === 'code_used' ? `: ${esc(x.other)}` : '')).join('، ')}</span>` : `<span class="chip ${x.is_new ? 'green' : 'blue'}">${t(x.is_new ? 'import_new' : 'import_exist')}</span>`}</td></tr>`).join('')}</tbody></table></div>
+      ${bad.length ? `<p class="small neg" style="margin:8px 0 0">${t('import_bad_help')}</p>` : ''}`;
+    btn.disabled = !ok; btn.textContent = `${t('import_do')} (${ok})`;
+    $$('[data-row]', pv).forEach((x) => (x.onchange = () => { rows[x.dataset.row].site = x.value || null; draw(); }));
   };
-  $('#q').oninput = (e) => draw(e.target.value); draw();
-  $('#ni').onclick = () => modal({ title: t('new_item'), fields, onSubmit: async (v) => { await api('/items', { method: 'POST', body: v }); toast(t('saved')); procurement($('#main'), ['items']); } });
+  file.onchange = async () => {
+    rows = null; pv.innerHTML = ''; btn.disabled = true; show();
+    if (!file.files[0]) return;
+    const fd = new FormData(); fd.append('file', file.files[0]);
+    try { rows = (await api('/items/import/read', { method: 'POST', form: fd })).rows; } catch (e) { file.value = ''; return show(e); }
+    draw();
+  };
+  store.onchange = mode.onchange = draw;
+  $('[data-tpl]', m.el).onclick = (e) => { e.preventDefault(); download('/items/template', 'materials.xlsx').catch(show); };
+}
+const qn = (n) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 }).format(n || 0);
+
+async function itemsView(el) {
+  const [its, ss, stock] = await Promise.all([api('/items'), sites(), api('/stock')]);
+  const where = (i) => stock.filter((x) => x.item_id === i.id);
+  el.innerHTML = `<div class="filters"><input type="search" id="q" placeholder="${t('search')}"><select id="fs"><option value="">${t('all_stores')}</option>${storeOpts(ss).map(([k, l]) => `<option value="${esc(k)}">${esc(l)}</option>`).join('')}</select>
+    <span style="margin-inline-start:auto;display:flex;gap:8px"><button class="btn" id="im">${icon('up')} ${t('import_xlsx')}</button><button class="btn p" id="ni">${icon('plus')} ${t('new_item')}</button></span></div><div class="card p0" id="il"></div>`;
+  const draw = () => {
+    const q = $('#q').value.trim().toLowerCase(), f = $('#fs').value;
+    const list = its.filter((i) => i.active && (!q || `${i.name} ${i.code || ''} ${i.category || ''}`.toLowerCase().includes(q)) && (!f || where(i).some((x) => x.site === f)));
+    $('#il').innerHTML = table(list, [{ label: t('code'), k: 'code' }, { label: t('name'), fmt: (i) => `<b>${esc(i.name)}</b>` }, { label: t('unit'), k: 'unit' }, { label: t('category'), k: 'category' },
+      { label: t('store'), fmt: (i) => `<span>${where(i).map((x) => `<span class="chip" style="margin:2px">${esc(x.site_name)}: ${qn(x.qty)}</span>`).join('') || `<span class="small muted">${t('no_store_yet')}</span>`}</span>` },
+      { label: t('min_qty'), cls: 'n', fmt: (i) => (i.min_qty ? num(i.min_qty) : '—') }, { label: t('total_stock'), cls: 'n', fmt: (i) => qn(i.stock) }], { onRow: true });
+    bindRows($('#il'), list, (i) => modal({ title: i.name, fields: [...ITEM_FIELDS(), { ...storeField(ss, '', false), label: t('add_to_store') }, { name: 'qty', label: t('add_qty'), type: 'number', attrs: 'min="0"' }, { name: 'unit_cost', label: t('unit_price'), type: 'number', attrs: 'min="0"' }, NOTES()], values: i,
+      onSubmit: async ({ site, qty, unit_cost, ...v }) => {
+        if (qty && !site) throw new Error(t('e_store_required'));
+        if (site && !qty) throw new Error(t('add_qty_missing'));
+        await api('/items/' + i.id, { method: 'PUT', body: v });
+        if (qty) await api('/stock/adjust', { method: 'POST', body: { item_id: i.id, site, qty, unit_cost, note: t('add_to_store') } });
+        toast(t('saved')); procurement($('#main'), ['items']);
+      } }));
+  };
+  $('#q').oninput = draw; $('#fs').onchange = draw; draw();
+  $('#ni').onclick = () => itemForm(ss, 'items', $('#fs').value);
+  $('#im').onclick = () => importForm(ss, 'items', $('#fs').value);
 }
 
 async function suppliersView(el) {

@@ -50,6 +50,10 @@ function wirePlace(form) {
 }
 const cleanPlace = (v) => { if (v.assignment !== 'project') v.current_project_id = null; if (v.assignment !== 'external') v.assigned_party = null; return v; };
 
+// The search and filters of the list, kept while its machines are opened one after the other.
+const f = { q: '', status: '', cat: '' };
+const matches = (e) => (!f.status || e.status === f.status) && (!f.cat || e.category === f.cat) && (!f.q || `${e.code} ${e.name} ${e.plate} ${e.operator} ${e.project_name}`.toLowerCase().includes(f.q.toLowerCase()));
+
 export async function equipment(main, [id, tab]) {
   if (id === 'fuel') return fuelReport(main);
   if (id === 'map') return fleetMap(main);
@@ -57,7 +61,6 @@ export async function equipment(main, [id, tab]) {
   if (id) return machine(main, Number(id), tab || 'maint');
   const list = await api('/equipment');
   const w = can('equipment', 'w');
-  const f = { q: '', status: '', cat: '' };
   const cats = [...new Set(list.map((e) => e.category).filter(Boolean))];
   const inc = list.reduce((a, e) => a + e.income, 0), exp = list.reduce((a, e) => a + e.expense, 0);
   const count = (s) => list.filter((e) => e.status === s).length;
@@ -73,7 +76,8 @@ export async function equipment(main, [id, tab]) {
       <select id="fs"><option value="">${t('status')}: ${t('all')}</option>${STATUS_E.map((s) => `<option value="${s}">${t(s)}</option>`).join('')}</select>
       <select id="fc"><option value="">${t('eq_cat')}: ${t('all')}</option>${cats.map((c) => `<option>${esc(c)}</option>`).join('')}</select></div>
     <div class="card p0" id="el"></div>`;
-  const rowsF = () => list.filter((e) => (!f.status || e.status === f.status) && (!f.cat || e.category === f.cat) && (!f.q || `${e.code} ${e.name} ${e.plate} ${e.operator} ${e.project_name}`.toLowerCase().includes(f.q.toLowerCase())));
+  if (f.cat && !cats.includes(f.cat)) f.cat = '';
+  const rowsF = () => list.filter(matches);
   const draw = () => {
     const rows = rowsF();
     $('#el').innerHTML = table(rows, [
@@ -87,6 +91,7 @@ export async function equipment(main, [id, tab]) {
     ], { onRow: true });
     bindRows($('#el'), rows, (e) => (location.hash = `equipment/${e.id}`));
   };
+  $('#q').value = f.q; $('#fs').value = f.status; $('#fc').value = f.cat;
   $('#q').oninput = (e) => { f.q = e.target.value; draw(); };
   $('#fs').onchange = (e) => { f.status = e.target.value; draw(); };
   $('#fc').onchange = (e) => { f.cat = e.target.value; draw(); };
@@ -101,11 +106,17 @@ export async function equipment(main, [id, tab]) {
 }
 
 async function machine(main, id, tab) {
-  const e = await api('/equipment/' + id);
+  const [e, all] = await Promise.all([api('/equipment/' + id), api('/equipment').catch(() => [])]);
+  // Previous / next follow the filtered list when this machine is in it, else the whole fleet.
+  const some = all.filter(matches), list = some.some((x) => x.id === id) ? some : all, at = list.findIndex((x) => x.id === id);
+  const go = (x) => (location.hash = `equipment/${x.id}/${tab}`);
   const w = can('equipment', 'w');
   setTitle(`${e.code} ${e.name}`);
   const k = (l, v, s, cls = '') => `<div class="kpi"><div><div class="l">${l}</div><div class="v ${cls}">${v}</div>${s ? `<div class="s">${s}</div>` : ''}</div></div>`;
-  main.innerHTML = `<div class="ph"><div class="grow"><a href="#equipment" class="small">${t('equipment')}</a><h1>${esc(e.code)} · ${esc(e.name)}</h1>
+  main.innerHTML = `${list.length > 1 ? `<div class="eqnav"><button class="btn sm" id="pv" ${at > 0 ? '' : 'disabled'}>${t('prev_machine')}</button>
+      <select id="jump" aria-label="${t('go_to_machine')}">${list.map((x) => `<option value="${x.id}" ${x.id === id ? 'selected' : ''}>${esc(x.code)} · ${esc(x.name)}</option>`).join('')}</select>
+      <button class="btn sm" id="nx" ${at < list.length - 1 ? '' : 'disabled'}>${t('next_machine')}</button><span class="small muted">${at + 1} / ${list.length}${list.length < all.length ? ` (${t('filtered')})` : ''}</span></div>` : ''}
+    <div class="ph"><div class="grow"><a href="#equipment" class="small">${t('equipment')}</a><h1>${esc(e.code)} · ${esc(e.name)}</h1>
     <p class="muted">${chip(e.status)} ${esc([e.category, e.make, e.model, e.year].filter(Boolean).join(' · '))} · ${t('current_site')}: <b>${esc(placeName(e))}</b></p></div>
     <button class="btn" id="rp">${icon('print')} ${t('eq_report')}</button>
     ${w ? `<button class="btn" id="mv">${icon('move')} ${t('move')}</button><button class="btn o" id="mt">${icon('wrench')} ${t('add_maint')}</button><button class="btn" id="ed">${t('edit')}</button><button class="btn d" id="dl">${t('del')}</button>` : ''}</div>
@@ -116,6 +127,7 @@ async function machine(main, id, tab) {
       ${e.gps_at ? `<dt>${t('gps_last')}</dt><dd><a href="https://www.openstreetmap.org/?mlat=${e.gps_lat}&mlon=${e.gps_lng}#map=16/${e.gps_lat}/${e.gps_lng}" target="_blank" rel="noopener">${icon('pin')} ${esc(fdt(e.gps_at))}</a>${e.gps_speed ? ` · ${num(e.gps_speed)} km/h` : ''}</dd>` : ''}</dl></div></div>
     <div id="own"></div>
     <div class="tabs">${[['maint', 'maint_history'], ['statement', 'statement'], ['fuel', 'fuel'], ['docs', 'documents'], ['moves', 'moves'], ['ledger', 'ledger']].map(([x, l]) => `<button data-t="${x}" class="${x === tab ? 'on' : ''}">${t(l)}</button>`).join('')}</div><div id="tb"></div>`;
+  if ($('#jump')) { $('#jump').onchange = (x) => go({ id: x.target.value }); $('#pv').onclick = () => go(list[at - 1]); $('#nx').onclick = () => go(list[at + 1]); }
   $$('.tabs button').forEach((b) => (b.onclick = () => (location.hash = `equipment/${id}/${b.dataset.t}`)));
   chart($('#ec'), { type: 'bar', data: { labels: e.monthly.map((m) => m.ym), datasets: [{ label: t('incomes'), data: e.monthly.map((m) => m.income), backgroundColor: C.pri, borderRadius: 3 }, { label: t('expenses'), data: e.monthly.map((m) => m.expense), backgroundColor: C.acc, borderRadius: 3 }] }, options: { scales: { y: { ticks: { callback: (v) => short(v) } } } } });
   const reload = () => machine(main, id, tab);
